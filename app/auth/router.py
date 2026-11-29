@@ -31,6 +31,7 @@ from app.auth.schemas import (
 from app.auth.service import AuthService, LoginTokens, to_consents_response, to_user_response
 from app.bookmarks.repository import BookmarkRepository, get_bookmark_repository
 from app.itineraries.repository import ItineraryRepository, get_itinerary_repository
+from app.itineraries.members import MemberRepository, get_member_repository
 from app.public_courses.repository import CourseBookmarkRepository, get_course_bookmark_repository
 from app.core.config import Settings, get_settings
 from app.core.deps import CurrentUser
@@ -60,13 +61,19 @@ def get_auth_service(
     bookmarks: Annotated[BookmarkRepository, Depends(get_bookmark_repository)],
     itineraries: Annotated[ItineraryRepository, Depends(get_itinerary_repository)],
     course_bookmarks: Annotated[CourseBookmarkRepository, Depends(get_course_bookmark_repository)],
+    members: Annotated[MemberRepository, Depends(get_member_repository)],
 ) -> AuthService:
     # 탈퇴할 때 함께 지울 다른 기능의 데이터 (Q-33). 일정을 지우면 그 사람의 공개 코스도 사라진다.
-    # 대화를 만들면 여기에 추가한다.
+    # 다른 사람 일정에 참여한 기록은 지우고, 남긴 메시지는 '탈퇴한 사용자'로 남긴다.
     return AuthService(
         settings,
         repo,
-        on_account_deleted=[bookmarks.delete_user, itineraries.delete_owned_by, course_bookmarks.delete_user],
+        on_account_deleted=[
+            bookmarks.delete_user,
+            itineraries.delete_owned_by,
+            course_bookmarks.delete_user,
+            members.delete_user,
+        ],
     )
 
 

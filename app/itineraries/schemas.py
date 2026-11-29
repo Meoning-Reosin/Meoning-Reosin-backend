@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-Role = Literal["owner", "member"]  # 만든 사람 / 참여자 (참여자는 초대 기능 ITN-11에서)
+Role = Literal["owner", "member"]  # 만든 사람 / 참여자 (초대로 들어온 사람)
 
 TITLE = Field(min_length=1, max_length=50, description="일정 이름 (1~50자)")
 MEMO = Field(None, max_length=200, description="메모 (200자까지). 안 보내도 됨")
@@ -75,6 +75,7 @@ class ItinerarySummary(BaseModel):
     travel_date: date | None
     item_count: int
     my_role: Role
+    member_count: int  # 만든 사람 포함 함께하는 사람 수
     is_public: bool
     updated_at: datetime
     contains_place: bool | None  # place_id를 보냈을 때만 true/false, 안 보냈으면 null
@@ -117,7 +118,7 @@ class ItineraryDetail(BaseModel):
     travel_date: date | None
     my_role: Role
     is_public: bool
-    member_count: int  # 함께하는 사람 수 (초대 기능 전까지는 1)
+    member_count: int  # 만든 사람 포함 함께하는 사람 수
     item_count: int
     visited_count: int
     total_visit_minutes: int  # 관람 시간 합계

@@ -21,7 +21,11 @@ from app.bookmarks.router import router as bookmarks_router
 from app.core.config import get_settings
 from app.core.errors import AppError, app_error_handler
 from app.events.router import router as events_router
+from app.invites.router import itinerary_router as invite_itinerary_router
+from app.invites.router import router as invites_router
 from app.itineraries.router import router as itineraries_router
+from app.messages.router import conversations_router
+from app.messages.router import router as messages_router
 from app.places.router import categories_router, courses_router, places_router
 from app.public_courses.router import bookmarked_router as bookmarked_courses_router
 from app.public_courses.router import publication_router
@@ -57,6 +61,10 @@ app.include_router(bookmarked_courses_router)  # 찜한 공개 코스 (/bookmark
 app.include_router(bookmarks_router)  # 찜
 app.include_router(itineraries_router)  # 여행 일정
 app.include_router(publication_router)  # 일정 공개·비공개
+app.include_router(invite_itinerary_router)  # 초대 링크, 함께하는 사람, 나가기
+app.include_router(invites_router)  # 초대 미리보기·참여
+app.include_router(messages_router)  # 일정 대화
+app.include_router(conversations_router)  # 대화 목록
 app.include_router(public_courses_router)  # 공개 코스
 
 # --- 관광지 사진 (임시) ---
