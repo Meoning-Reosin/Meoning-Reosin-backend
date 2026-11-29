@@ -1,0 +1,22 @@
+"""모든 테스트 공통 설정.
+
+바깥 공공 API(서울시, TourAPI, 오디)는 테스트에서 절대 진짜로 부르지 않는다.
+.env에 키를 넣어 두어도 테스트가 인터넷이나 호출 수에 영향을 받지 않게, 키가 빈 클라이언트를 끼운다.
+바깥 API를 시험하는 테스트(tests/external)는 가짜 HTTP 응답을 넣은 클라이언트를 따로 끼운다.
+"""
+
+import pytest
+
+from app.external import deps
+from app.external.odii import OdiiApi
+from app.external.seoul import SeoulOpenApi
+from app.external.tour import TourApi
+from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def _no_real_external_apis():
+    app.dependency_overrides[deps.get_seoul_api] = lambda: SeoulOpenApi("")
+    app.dependency_overrides[deps.get_tour_api] = lambda: TourApi("")
+    app.dependency_overrides[deps.get_odii_api] = lambda: OdiiApi("")
+    yield

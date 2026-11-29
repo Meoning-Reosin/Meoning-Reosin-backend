@@ -14,12 +14,15 @@ from zoneinfo import ZoneInfo
 
 from app.core.errors import AppError
 from app.core.geo import distance_m, walk_minutes
+from app.external.odii import OdiiApi
+from app.external.tour import TourApi
 from app.places import errors as _errors  # noqa: F401  오류 코드 등록
 from app.places import schemas
 from app.places.bookmark_reader import BookmarkReader
 from app.places.repository import Course, Place, PlaceRepository, pick
 
 KST = ZoneInfo("Asia/Seoul")
+TOUR_SOURCE = {"ko": "한국관광공사 TourAPI", "en": "Korea Tourism Organization TourAPI"}
 
 
 def _now_kst() -> datetime:
@@ -32,10 +35,14 @@ class PlaceService:
         repo: PlaceRepository,
         bookmarks: BookmarkReader,
         clock: Callable[[], datetime] = _now_kst,  # 테스트에서 "지금"을 정해 넣을 수 있게
+        tour: TourApi | None = None,  # 운영 정보 (없으면 임시 데이터)
+        odii: OdiiApi | None = None,  # 해설 대본·음원 (없으면 임시 대본)
     ) -> None:
         self.repo = repo
         self.bookmarks = bookmarks
         self.clock = clock
+        self.tour = tour
+        self.odii = odii
 
     # ------------------------------------------------------------------
     # 11. 관광지 목록·검색
@@ -152,20 +159,24 @@ class PlaceService:
     # 13. 운영 정보
     # ------------------------------------------------------------------
     def get_operating_info(self, place_id: int, *, lang: str) -> schemas.OperatingInfoResponse:
+        """TourAPI에서 받은 값(이용 시간, 쉬는 날, 이용 요금)이 있으면 그 값을, 없으면 임시 데이터를 쓴다.
+
+        TourAPI 글은 사람이 읽는 문장이라 "지금 열었는지"는 계산할 수 없어서, is_open_now는 임시 데이터의 시각으로 계산한다.
+        """
         place = self._get_place(place_id)
         op = place.operating
+        tour = self.tour.operating_info(pick(place.name, lang), lang, place.tour_ids.get(lang)) if self.tour else None
         return schemas.OperatingInfoResponse(
-            opening_hours=pick(op.opening_hours, lang),
+            opening_hours=(tour and tour.opening_hours) or pick(op.opening_hours, lang),
             last_admission=op.last_admission,
-            closed_days=pick(op.closed_days, lang),
-            admission_fee=pick(op.admission_fee, lang),
+            closed_days=(tour and tour.closed_days) or pick(op.closed_days, lang),
+            admission_fee=(tour and tour.admission_fee) or pick(op.admission_fee, lang),
             reservation=pick(op.reservation, lang),
             expected_visit_minutes=place.expected_visit_minutes,
             is_open_now=self.is_open_now(place),
-            # TODO(TourAPI): 가져온 값으로 바꾸면 source="한국관광공사 TourAPI", updated_at=가져온 시각
-            source=None,
+            source=TOUR_SOURCE.get(lang, TOUR_SOURCE["ko"]) if tour else None,
             source_url=op.source_url,
-            updated_at=None,
+            updated_at=tour.fetched_at if tour else None,
         )
 
     def is_open_now(self, place: Place) -> bool:
@@ -184,15 +195,27 @@ class PlaceService:
     # 16. 해설 대본
     # ------------------------------------------------------------------
     def get_script(self, place_id: int, *, lang: str) -> schemas.ScriptResponse:
+        """오디에서 이야기를 받으면 그 대본·음원을, 못 받으면 임시 대본(source="sample")을 준다."""
         place = self._get_place(place_id)
         script = place.scripts.get(lang)
+        story = self.odii.story(place.odii_keywords.get(lang) or pick(place.name, lang), lang) if self.odii else None
+        if story:
+            return schemas.ScriptResponse(
+                script_id=script.script_id if script else 0,
+                language=lang,
+                content=story.script,
+                source="odii",
+                audio_url=story.audio_url,
+                duration_seconds=story.duration_seconds,
+                title=story.title,
+            )
         if script is None:
             raise AppError("SCRIPT_NOT_FOUND")
         return schemas.ScriptResponse(
             script_id=script.script_id,
             language=lang,
             content=script.content,
-            source="odii",
+            source="sample",
             audio_url=script.audio_url,
             duration_seconds=script.duration_seconds,
         )

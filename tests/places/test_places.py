@@ -266,7 +266,7 @@ def test_script_follows_language(env):
     en = env.client.get(f"{PLACES}/1/script", headers={"Accept-Language": "en"}).json()
     ja = env.client.get(f"{PLACES}/1/script", headers={"Accept-Language": "ja"}).json()
     assert (ko["language"], en["language"], ja["language"]) == ("ko", "en", "ko")  # 모르는 언어는 한국어로
-    assert ko["source"] == "odii" and ko["script_id"] != en["script_id"]
+    assert ko["source"] == "sample" and ko["script_id"] != en["script_id"]  # 오디 키가 없으면 임시 대본
 
 
 def test_missing_script_language():

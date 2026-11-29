@@ -9,7 +9,7 @@ place_operating_info, courses, course_items.
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
@@ -73,7 +73,12 @@ class Place:
     highlights: dict[str, list[str]]
     audio: dict | None  # url, duration_seconds, source
     operating: OperatingInfo
-    scripts: dict[str, Script]  # 언어 코드 → 해설 대본
+    scripts: dict[str, Script]  # 언어 코드 → 해설 대본 (오디를 못 받을 때 쓰는 임시 대본)
+    congestion_area: str | None = None  # 서울시 실시간 도시데이터의 장소 이름 (주요 121장소 중 가장 가까운 곳)
+    # 한국관광공사 TourAPI 번호: 언어 → (contentid, contenttypeid). 국문·영문 서비스는 번호가 다르다. 없으면 이름으로 찾는다
+    tour_ids: dict[str, tuple[str, str]] = field(default_factory=dict)
+    # 오디 검색어: 언어 → 검색어. 오디에 다른 이름으로 올라간 장소만 적는다 (예: 영어 "Dongnimmun Gate"). 없으면 장소 이름
+    odii_keywords: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -162,6 +167,9 @@ def _to_place(raw: dict) -> Place:
             source_url=op.get("source_url"),
         ),
         scripts={lang: Script(**s) for lang, s in raw.get("scripts", {}).items()},
+        congestion_area=raw.get("congestion_area"),
+        tour_ids={lang: (str(ids[0]), str(ids[1])) for lang, ids in (raw.get("tour") or {}).items()},
+        odii_keywords=dict(raw.get("odii") or {}),
     )
 
 

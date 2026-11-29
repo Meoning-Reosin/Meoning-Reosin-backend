@@ -18,6 +18,7 @@ import re
 from app.core.errors import AppError
 from app.core.geo import distance_m, walk_minutes
 from app.places import errors as _place_errors  # noqa: F401  PLACE_NOT_FOUND 등록
+from app.places.congestion import CongestionService
 from app.places.repository import Place, PlaceRepository, pick
 from app.places.service import PlaceService
 from app.recommendations import config
@@ -36,10 +37,12 @@ class RecommendationService:
         scorer: AxisScorer,
         radius_m: int = config.RADIUS_M,
         min_results: int = config.MIN_RESULTS,
+        congestion: CongestionService | None = None,  # 카드의 혼잡도 (없으면 null)
     ) -> None:
         self.repo = repo
         self.places = places
         self.scorer = scorer
+        self.congestion = congestion
         self.radius_m = radius_m
         self.min_results = min_results
 
@@ -94,8 +97,11 @@ class RecommendationService:
         ordered = [(s, True) for s in ranked(inside)] + [(s, False) for s in ranked(filled)]
         cards = {c.place_id: c for c in self.places.place_cards([s[2].id for s, _ in ordered], lang=lang, user_id=user_id)}
 
+        shown = ordered[:size]
+        if self.congestion:
+            self.congestion.prefetch([s[2] for s, _ in shown])
         items = []
-        for (relevance, _d_base, p, d_origin), within in ordered[:size]:
+        for (relevance, _d_base, p, d_origin), within in shown:
             card = cards[p.id]
             matched = self._shared_category_names(base, p, lang)
             walk = walk_minutes(d_origin)
@@ -113,7 +119,7 @@ class RecommendationService:
                     walk_minutes=walk,
                     expected_visit_minutes=p.expected_visit_minutes,
                     is_open_now=self.places.is_open_now(p),
-                    congestion=None,  # TODO(서울시 실시간 도시데이터): 15번 혼잡도를 붙이면 level을 넣는다
+                    congestion=self._crowd(p),
                     matched_categories=matched,
                     relation_summary=_summary_line(matched, walk, lang),
                     categories=card.categories,
@@ -179,7 +185,9 @@ class RecommendationService:
             topic=topic,
             explanation=explanation,
             references=references,
-            visit_info=schemas.VisitInfo(walk_minutes=walk, distance_m=d, is_open_now=self.places.is_open_now(b), congestion=None),
+            visit_info=schemas.VisitInfo(
+                walk_minutes=walk, distance_m=d, is_open_now=self.places.is_open_now(b), congestion=self._crowd(b)
+            ),
             is_fallback=is_fallback,
         )
 
@@ -191,6 +199,10 @@ class RecommendationService:
         if place is None:
             raise AppError("PLACE_NOT_FOUND")
         return place
+
+    def _crowd(self, place: Place) -> str | None:
+        """혼잡도 한 단어 (여유/보통/약간 붐빔/붐빔). 서울시 데이터를 못 받으면 None."""
+        return self.congestion.level(place) if self.congestion else None
 
     def _brief(self, place: Place, lang: str) -> schemas.PlaceBrief:
         return schemas.PlaceBrief(
