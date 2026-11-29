@@ -1,4 +1,4 @@
-"""여행 일정 API 주소 (router 층). 모두 로그인 필수 (CurrentUser).
+"""여행 일정 API 주소 (router 층). 모두 로그인 필수 (CurrentUser). 만든 사람과 참여자가 쓴다 (권한: members.py).
 
 23. GET    /api/v1/itineraries                               내 일정 목록 (?place_id= 로 "이미 담김" 표시)
 24. POST   /api/v1/itineraries                               일정 만들기
@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from app.core.deps import CurrentUser
 from app.core.errors import get_language
 from app.itineraries import schemas
+from app.itineraries.members import MemberRepository, get_member_repository
 from app.itineraries.repository import ItineraryRepository, get_itinerary_repository
 from app.itineraries.service import ItineraryService
 from app.places.repository import PlaceRepository, get_place_repository
@@ -31,8 +32,9 @@ router = APIRouter(prefix="/api/v1/itineraries", tags=["여행 일정"])
 def get_itinerary_service(
     repo: Annotated[ItineraryRepository, Depends(get_itinerary_repository)],
     places: Annotated[PlaceRepository, Depends(get_place_repository)],
+    members: Annotated[MemberRepository, Depends(get_member_repository)],
 ) -> ItineraryService:
-    return ItineraryService(repo, places)
+    return ItineraryService(repo, places, members)
 
 
 Service = Annotated[ItineraryService, Depends(get_itinerary_service)]

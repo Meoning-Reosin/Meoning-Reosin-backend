@@ -1,8 +1,9 @@
 """여행 일정 업무 규칙 (service 층).
 
 규칙
-- 일정은 만든 사람만 보고 고칠 수 있다. 다른 사람 일정이면 403 FORBIDDEN, 없는 일정이면 404.
-  TODO(초대·참여 ITN-11): 참여자(itinerary_members)도 볼 수 있게 _check_access를 넓힌다.
+- 만든 사람과 참여자(초대로 들어온 사람)가 일정을 본다. 둘 다 아니면 403 FORBIDDEN, 없는 일정이면 404.
+- 참여자도 장소 담기·순서 바꾸기·빼기·방문 체크를 할 수 있다. 이름·날짜 바꾸기, 삭제는 만든 사람만 (403 OWNER_ONLY).
+  권한 규칙은 app/itineraries/members.py (Q-36).
 - 같은 일정에 같은 장소를 두 번 담을 수 없다 (409). 코스를 담을 때는 이미 있는 장소를 건너뛴다.
 - 새 장소는 맨 뒤에 담는다. 순서를 바꾸면 나머지는 저절로 밀리고, 빼면 뒤 항목이 당겨진다.
 - 장소 사이 도보 시간은 직선거리로 어림한다 (app/core/geo.py). 정확한 길은 확장안(TMAP).
@@ -16,28 +17,37 @@ from app.core.errors import AppError
 from app.core.geo import distance_m, walk_minutes
 from app.itineraries import errors as _errors  # noqa: F401  오류 코드 등록
 from app.itineraries import schemas
+from app.itineraries.members import MemberRepository, Role, get_accessible, role_of
 from app.itineraries.repository import Itinerary, ItineraryRepository
 from app.places import errors as _place_errors  # noqa: F401  PLACE_NOT_FOUND, COURSE_NOT_FOUND 등록
 from app.places.repository import PlaceRepository, pick
 
 
 class ItineraryService:
-    def __init__(self, repo: ItineraryRepository, places: PlaceRepository) -> None:
+    def __init__(self, repo: ItineraryRepository, places: PlaceRepository, members: MemberRepository | None = None) -> None:
         self.repo = repo
         self.places = places
+        self.members = members or MemberRepository()
 
     # ------------------------------------------------------------------ 23. 목록
     def list_itineraries(
         self, user_id: int, *, place_id: int | None, page: int, size: int
     ) -> schemas.ItineraryListResponse:
-        itineraries = self.repo.list_owned(user_id)
+        # 내가 만든 일정 + 참여한 일정. 최근에 바뀐 것부터
+        joined = [it for iid in self.members.itinerary_ids_of(user_id) if (it := self.repo.get(iid)) is not None]
+        itineraries = sorted(
+            {it.id: it for it in [*self.repo.list_owned(user_id), *joined]}.values(),
+            key=lambda it: (it.updated_at, it.id),
+            reverse=True,
+        )
         summaries = [
             schemas.ItinerarySummary(
                 itinerary_id=it.id,
                 title=it.title,
                 travel_date=it.travel_date,
                 item_count=len(it.items),
-                my_role="owner",
+                my_role=role_of(it, user_id, self.members),
+                member_count=1 + self.members.count(it.id),
                 is_public=it.is_public,
                 updated_at=it.updated_at,
                 # "일정에 추가" 창: 이 장소가 이미 담긴 일정에 표시하려고 쓴다
@@ -53,19 +63,20 @@ class ItineraryService:
     # ------------------------------------------------------------------ 24~27. 만들기·보기·고치기·지우기
     def create(self, user_id: int, title: str, travel_date: date | None, *, lang: str) -> schemas.ItineraryDetail:
         itinerary = self.repo.create(user_id, title, travel_date)
-        return self.detail(itinerary, lang=lang)
+        return self.detail(itinerary, lang=lang, role="owner")
 
     def get_detail(
         self, user_id: int, itinerary_id: int, *, lang: str, lat: float | None = None, lng: float | None = None
     ) -> schemas.ItineraryDetail:
         if (lat is None) != (lng is None):
             raise AppError("INVALID_LOCATION")
-        return self.detail(self._get_own(user_id, itinerary_id), lang=lang, lat=lat, lng=lng)
+        itinerary, role = self._get(user_id, itinerary_id)
+        return self.detail(itinerary, lang=lang, lat=lat, lng=lng, role=role)
 
     def update(
         self, user_id: int, itinerary_id: int, body: schemas.ItineraryUpdateRequest, *, lang: str
     ) -> schemas.ItineraryDetail:
-        itinerary = self._get_own(user_id, itinerary_id)
+        itinerary, role = self._get(user_id, itinerary_id, owner_only=True)
         # 보낸 칸만 바꾼다. title에 null을 보내면 무시(이름은 비울 수 없음), travel_date에 null이면 날짜 지우기.
         changes = {}
         if "title" in body.model_fields_set and body.title is not None:
@@ -74,15 +85,15 @@ class ItineraryService:
             changes["travel_date"] = body.travel_date
         if changes:
             itinerary = self.repo.update(itinerary.id, **changes)
-        return self.detail(itinerary, lang=lang)
+        return self.detail(itinerary, lang=lang, role=role)
 
     def delete(self, user_id: int, itinerary_id: int) -> None:
-        self._get_own(user_id, itinerary_id)
+        self._get(user_id, itinerary_id, owner_only=True)
         self.repo.delete(itinerary_id)
 
     # ------------------------------------------------------------------ 28. 장소 담기
     def add_place(self, user_id: int, body: schemas.AddPlaceRequest) -> schemas.AddPlaceResponse:
-        itinerary = self._get_own(user_id, body.itinerary_id)
+        itinerary, _ = self._get(user_id, body.itinerary_id)
         if self.places.get_place(body.place_id) is None:
             raise AppError("PLACE_NOT_FOUND")
         if any(item.place_id == body.place_id for item in itinerary.items):
@@ -94,7 +105,7 @@ class ItineraryService:
     def update_item(
         self, user_id: int, itinerary_id: int, item_id: int, body: schemas.ItemUpdateRequest, *, lang: str
     ) -> schemas.ItineraryDetail:
-        itinerary = self._get_own(user_id, itinerary_id)
+        itinerary, role = self._get(user_id, itinerary_id)
         item = self.repo.get_item(itinerary.id, item_id)
         if item is None:
             raise AppError("ITEM_NOT_FOUND")
@@ -117,11 +128,11 @@ class ItineraryService:
             new_index = min(body.visit_order, len(itinerary.items)) - 1
             self.repo.move_item(itinerary.id, item.id, new_index)
 
-        return self.detail(self.repo.get(itinerary.id), lang=lang)
+        return self.detail(self.repo.get(itinerary.id), lang=lang, role=role)
 
     # ------------------------------------------------------------------ 30. 장소 빼기
     def remove_item(self, user_id: int, itinerary_id: int, item_id: int) -> None:
-        itinerary = self._get_own(user_id, itinerary_id)
+        itinerary, _ = self._get(user_id, itinerary_id)
         if self.repo.get_item(itinerary.id, item_id) is None:
             raise AppError("ITEM_NOT_FOUND")
         self.repo.remove_item(itinerary.id, item_id)
@@ -135,7 +146,7 @@ class ItineraryService:
             # 일정을 고르지 않았으면 코스 이름으로 새 일정을 만든다 (제목 50자 제한에 맞춰 자름)
             itinerary = self.repo.create(user_id, (pick(course.title, lang) or "")[:50], None)
         else:
-            itinerary = self._get_own(user_id, body.itinerary_id)
+            itinerary, _ = self._get(user_id, body.itinerary_id)
 
         already = {item.place_id for item in itinerary.items}
         added = skipped = 0
@@ -153,17 +164,18 @@ class ItineraryService:
         self.repo.delete_owned_by(user_id)
 
     # ------------------------------------------------------------------ 공통
-    def _get_own(self, user_id: int, itinerary_id: int) -> Itinerary:
-        """일정을 꺼내고 볼 수 있는 사람인지 확인한다."""
-        itinerary = self.repo.get(itinerary_id)
-        if itinerary is None:
-            raise AppError("ITINERARY_NOT_FOUND")
-        if itinerary.owner_id != user_id:
-            raise AppError("FORBIDDEN")
-        return itinerary
+    def _get(self, user_id: int, itinerary_id: int, *, owner_only: bool = False) -> tuple[Itinerary, Role]:
+        """일정을 꺼내고 볼 수 있는 사람인지(owner_only면 만든 사람인지) 확인한다."""
+        return get_accessible(self.repo, self.members, user_id, itinerary_id, owner_only=owner_only)
 
     def detail(
-        self, itinerary: Itinerary, *, lang: str, lat: float | None = None, lng: float | None = None
+        self,
+        itinerary: Itinerary,
+        *,
+        lang: str,
+        lat: float | None = None,
+        lng: float | None = None,
+        role: Role = "owner",
     ) -> schemas.ItineraryDetail:
         """일정 상세 응답을 만든다. 장소 사이 거리·도보 시간과 합계를 여기서 계산한다 (ITN-04, ITN-08)."""
         items: list[schemas.ItineraryItemResponse] = []
@@ -208,9 +220,9 @@ class ItineraryService:
             itinerary_id=itinerary.id,
             title=itinerary.title,
             travel_date=itinerary.travel_date,
-            my_role="owner",
+            my_role=role,
             is_public=itinerary.is_public,
-            member_count=1,  # TODO(ITN-12): 참여자 수
+            member_count=1 + self.members.count(itinerary.id),  # 만든 사람 + 참여자
             item_count=len(items),
             visited_count=visited,
             total_visit_minutes=total_visit,
