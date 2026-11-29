@@ -38,7 +38,8 @@ class Itinerary:
     travel_date: date | None
     created_at: datetime
     updated_at: datetime  # 제목·날짜·항목이 바뀔 때마다 갱신 (목록 정렬 기준)
-    is_public: bool = False  # 공개 코스 기능(ITN-09)에서 씀
+    is_public: bool = False  # 전체 공개 코스에 올렸는지 (ITN-09, app/public_courses)
+    published_at: datetime | None = None  # 마지막으로 공개한 시각 (공개 코스 정렬: 찜 수가 같으면 최근 공개 순)
     items: list[ItineraryItem] = field(default_factory=list)  # 방문 순서대로
 
 
@@ -76,6 +77,10 @@ class ItineraryRepository:
         mine = [i for i in self._itineraries.values() if i.owner_id == owner_id]
         mine.sort(key=lambda i: (i.updated_at, i.id), reverse=True)
         return mine
+
+    def list_public(self) -> list[Itinerary]:
+        """전체 공개된 일정 (공개 코스). 정렬은 service가 한다."""
+        return [i for i in self._itineraries.values() if i.is_public]
 
     def update(self, itinerary_id: int, **changes) -> Itinerary:
         with self._lock:

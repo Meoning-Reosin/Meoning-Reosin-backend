@@ -22,6 +22,9 @@ from app.core.config import get_settings
 from app.core.errors import AppError, app_error_handler
 from app.itineraries.router import router as itineraries_router
 from app.places.router import categories_router, courses_router, places_router
+from app.public_courses.router import bookmarked_router as bookmarked_courses_router
+from app.public_courses.router import publication_router
+from app.public_courses.router import router as public_courses_router
 from app.recognitions.router import router as recognitions_router
 from app.recommendations.router import router as recommendations_router
 
@@ -48,8 +51,11 @@ app.include_router(places_router)  # 관광지
 app.include_router(categories_router)  # 카테고리
 app.include_router(courses_router)  # 추천 코스
 app.include_router(recommendations_router)  # 다음 장소 추천, 연결 설명
+app.include_router(bookmarked_courses_router)  # 찜한 공개 코스 (/bookmarks/courses)
 app.include_router(bookmarks_router)  # 찜
 app.include_router(itineraries_router)  # 여행 일정
+app.include_router(publication_router)  # 일정 공개·비공개
+app.include_router(public_courses_router)  # 공개 코스
 
 # --- 관광지 사진 (임시) ---
 # app/places/data/images/{장소 번호}.jpg 를 /api/v1/media/places/{장소 번호}.jpg 로 내보낸다.
