@@ -1,0 +1,185 @@
+"""공개 코스 업무 규칙 (service 층).
+
+규칙 (미결 사항 탭의 1차 안)
+- Q-39: 공개 코스는 따로 복사해 두지 않고 여행 일정에 '공개' 표시만 한다.
+        그래서 만든 사람이 일정을 고치면 공개 코스도 바로 바뀐다. 따라 걷기는 내 일정으로 복사한다.
+- Q-40: 목록은 찜 수가 많은 순, 같으면 최근에 공개한 순.
+- 공개·비공개는 만든 사람만 (Q-36). 장소가 하나도 없으면 공개할 수 없다.
+- 비공개로 바꾸면 목록·상세에서 사라진다(404). 찜 기록은 남겨 두고, 다시 공개하면 찜 수도 돌아온다.
+- 탈퇴하면 그 사람의 일정(=공개 코스)과 그 사람이 한 찜이 지워진다 (Q-33).
+"""
+
+from datetime import UTC, datetime
+
+from app.auth.repository import UserRepository
+from app.core.errors import AppError
+from app.core.geo import distance_m, walk_minutes
+from app.itineraries import errors as _itinerary_errors  # noqa: F401  ITINERARY_NOT_FOUND, FORBIDDEN 등록
+from app.itineraries.repository import Itinerary, ItineraryRepository
+from app.places.repository import PlaceRepository, pick
+from app.public_courses import errors as _errors  # noqa: F401  오류 코드 등록
+from app.public_courses import schemas
+from app.public_courses.repository import CourseBookmarkRepository
+
+PREVIEW_PLACE_NAMES = 3  # 카드에 보여 줄 장소 이름 수
+
+
+class PublicCourseService:
+    def __init__(
+        self,
+        itineraries: ItineraryRepository,
+        bookmarks: CourseBookmarkRepository,
+        places: PlaceRepository,
+        users: UserRepository,
+    ) -> None:
+        self.itineraries = itineraries
+        self.bookmarks = bookmarks
+        self.places = places
+        self.users = users
+
+    # ------------------------------------------------------------------ 44. 공개하기 / 45. 비공개
+    def publish(self, user_id: int, itinerary_id: int, *, lang: str) -> schemas.PublicCourseDetail:
+        itinerary = self._get_own(user_id, itinerary_id)
+        if not self._place_ids(itinerary):
+            raise AppError("EMPTY_ITINERARY")
+        if not itinerary.is_public:  # 이미 공개했으면 공개 시각을 그대로 둔다
+            itinerary = self.itineraries.update(itinerary.id, is_public=True, published_at=datetime.now(UTC))
+        return self._detail(itinerary, user_id, lang)
+
+    def unpublish(self, user_id: int, itinerary_id: int) -> None:
+        itinerary = self._get_own(user_id, itinerary_id)
+        if itinerary.is_public:
+            self.itineraries.update(itinerary.id, is_public=False)
+
+    # ------------------------------------------------------------------ 53. 목록 / 54. 상세
+    def list_courses(self, user_id: int | None, *, lang: str, page: int, size: int) -> schemas.PublicCourseListResponse:
+        courses = [c for c in self.itineraries.list_public() if self._place_ids(c)]
+        courses.sort(key=lambda c: (-self.bookmarks.count(c.id), -c.published_at.timestamp(), -c.id))
+        cards = [self._card(c, user_id, lang) for c in courses]
+        start = (page - 1) * size
+        return schemas.PublicCourseListResponse(items=cards[start : start + size], page=page, size=size, total=len(cards))
+
+    def get_course(self, user_id: int | None, course_id: int, *, lang: str) -> schemas.PublicCourseDetail:
+        return self._detail(self._get_public(course_id), user_id, lang)
+
+    # ------------------------------------------------------------------ 55·56. 찜 / 57. 찜한 공개 코스
+    def bookmark(self, user_id: int, course_id: int) -> schemas.BookmarkResponse:
+        course = self._get_public(course_id)
+        self.bookmarks.add(user_id, course.id)
+        return schemas.BookmarkResponse(course_id=course.id, bookmark_count=self.bookmarks.count(course.id), is_bookmarked=True)
+
+    def unbookmark(self, user_id: int, course_id: int) -> None:
+        # 비공개로 바뀐 코스도 찜을 풀 수 있게 공개 여부는 따지지 않는다
+        self.bookmarks.remove(user_id, course_id)
+
+    def list_bookmarked(self, user_id: int, *, lang: str, page: int, size: int) -> schemas.PublicCourseListResponse:
+        courses = [
+            c
+            for cid in self.bookmarks.list_itinerary_ids(user_id)
+            if (c := self.itineraries.get(cid)) is not None and c.is_public and self._place_ids(c)
+        ]
+        cards = [self._card(c, user_id, lang) for c in courses]
+        start = (page - 1) * size
+        return schemas.PublicCourseListResponse(items=cards[start : start + size], page=page, size=size, total=len(cards))
+
+    # ------------------------------------------------------------------ 58. 따라 걷기
+    def copy(self, user_id: int, course_id: int) -> schemas.CopyResponse:
+        course = self._get_public(course_id)
+        place_ids = self._place_ids(course)
+        mine = self.itineraries.create(user_id, course.title, None)
+        for place_id in place_ids:
+            self.itineraries.add_item(mine.id, place_id, None)
+        return schemas.CopyResponse(itinerary_id=mine.id, added_count=len(place_ids))
+
+    # ------------------------------------------------------------------ 공통
+    def _get_own(self, user_id: int, itinerary_id: int) -> Itinerary:
+        itinerary = self.itineraries.get(itinerary_id)
+        if itinerary is None:
+            raise AppError("ITINERARY_NOT_FOUND")
+        if itinerary.owner_id != user_id:
+            raise AppError("FORBIDDEN")
+        return itinerary
+
+    def _get_public(self, course_id: int) -> Itinerary:
+        course = self.itineraries.get(course_id)
+        if course is None or not course.is_public or not self._place_ids(course):
+            raise AppError("PUBLIC_COURSE_NOT_FOUND")
+        return course
+
+    def _place_ids(self, itinerary: Itinerary) -> list[int]:
+        """방문 순서대로, 장소 데이터에 있는 장소만."""
+        return [item.place_id for item in itinerary.items if self.places.get_place(item.place_id) is not None]
+
+    def _author(self, itinerary: Itinerary) -> schemas.Author:
+        user = self.users.get(itinerary.owner_id)
+        return schemas.Author(
+            user_id=itinerary.owner_id,
+            nickname=user.nickname if user else "",
+            profile_image_url=user.profile_image_url if user else None,
+        )
+
+    def _route(self, itinerary: Itinerary, lang: str) -> tuple[list[schemas.CoursePlace], int, int, int]:
+        """장소 순서와 (관람 합계, 도보 합계, 거리 합계)."""
+        stops: list[schemas.CoursePlace] = []
+        total_visit = total_walk = total_distance = 0
+        previous = None
+        for order, place_id in enumerate(self._place_ids(itinerary), start=1):
+            place = self.places.get_place(place_id)
+            gap = walk = None
+            if previous is not None:
+                gap = distance_m(previous.lat, previous.lng, place.lat, place.lng)
+                walk = walk_minutes(gap)
+                total_walk += walk
+                total_distance += gap
+            total_visit += place.expected_visit_minutes
+            stops.append(
+                schemas.CoursePlace(
+                    order=order,
+                    place_id=place.id,
+                    name=pick(place.name, lang),
+                    name_en=pick(place.name, "en"),
+                    thumbnail_url=place.thumbnail_url,
+                    lat=place.lat,
+                    lng=place.lng,
+                    expected_visit_minutes=place.expected_visit_minutes,
+                    distance_m_from_previous=gap,
+                    walk_minutes_from_previous=walk,
+                )
+            )
+            previous = place
+        return stops, total_visit, total_walk, total_distance
+
+    def _card(self, course: Itinerary, user_id: int | None, lang: str) -> schemas.PublicCourseCard:
+        stops, visit, walk, _ = self._route(course, lang)
+        return schemas.PublicCourseCard(
+            course_id=course.id,
+            title=course.title,
+            author=self._author(course),
+            thumbnail_url=stops[0].thumbnail_url if stops else None,
+            place_count=len(stops),
+            place_names=[s.name for s in stops[:PREVIEW_PLACE_NAMES]],
+            total_minutes=visit + walk,
+            bookmark_count=self.bookmarks.count(course.id),
+            is_bookmarked=user_id is not None and self.bookmarks.is_bookmarked(user_id, course.id),
+            is_mine=user_id == course.owner_id,
+            published_at=course.published_at,
+        )
+
+    def _detail(self, course: Itinerary, user_id: int | None, lang: str) -> schemas.PublicCourseDetail:
+        stops, visit, walk, distance = self._route(course, lang)
+        return schemas.PublicCourseDetail(
+            course_id=course.id,
+            title=course.title,
+            author=self._author(course),
+            place_count=len(stops),
+            total_visit_minutes=visit,
+            total_walk_minutes=walk,
+            total_minutes=visit + walk,
+            total_distance_m=distance,
+            bookmark_count=self.bookmarks.count(course.id),
+            is_bookmarked=user_id is not None and self.bookmarks.is_bookmarked(user_id, course.id),
+            is_mine=user_id == course.owner_id,
+            published_at=course.published_at,
+            updated_at=course.updated_at,
+            places=stops,
+        )
