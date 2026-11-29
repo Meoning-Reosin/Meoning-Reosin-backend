@@ -1,7 +1,7 @@
 """일정 대화 (명세서 50~52번). 일정을 만든 사람과 참여자만 보고 보낸다.
 
-새 메시지 받기: 지금은 화면이 열려 있는 동안 몇 초마다 51번을 after와 함께 다시 부른다 (Q-38의 REST 부분).
-WebSocket 실시간 알림(API 60)은 다음 단계. 붙여도 저장·조회는 이 API를 그대로 쓴다.
+새 메시지 받기: 화면이 열려 있는 동안 WebSocket(API 60, realtime.py)으로 바로 받는다.
+끊긴 동안 놓친 메시지는 51번을 after와 함께 불러 채운다 (Q-38). 저장·조회는 언제나 이 REST API.
 """
 
 from app.auth.repository import UserRepository
@@ -67,10 +67,30 @@ class MessageService:
         items = [self._item(m, user_id, lang) for m in self.messages.list(itinerary.id, after=after, limit=limit)]
         return schemas.MessageListResponse(items=items, last_message_id=items[-1].message_id if items else after)
 
-    # ------------------------------------------------------------------ 52. 보내기
-    def send(self, user_id: int, itinerary_id: int, content: str, *, lang: str) -> schemas.MessageItem:
+    # ------------------------------------------------------------------ 52. 보내기 → send_message (아래)
+    # ------------------------------------------------------------------ 60. 실시간 연결
+    def can_connect(self, user_id: int, itinerary_id: int) -> str | None:
+        """연결해도 되면 None, 아니면 이유 ('not_found' / 'forbidden')."""
+        itinerary = self.itineraries.get(itinerary_id)
+        if itinerary is None:
+            return "not_found"
+        if role_of(itinerary, user_id, self.members) is None:
+            return "forbidden"
+        return None
+
+    def realtime_payload(self, message: Message, receiver_id: int, lang: str) -> dict | None:
+        """연결된 한 사람에게 보낼 새 메시지 알림. 그 사람이 더 볼 수 없으면 None (연결을 닫게)."""
+        if self.can_connect(receiver_id, message.itinerary_id) is not None:
+            return None
+        return {"type": "message", "message": self._item(message, receiver_id, lang).model_dump(mode="json")}
+
+    def send_message(self, user_id: int, itinerary_id: int, content: str) -> Message:
+        """메시지를 저장하고 저장한 메시지를 그대로 돌려준다 (실시간 알림을 만들 때 씀)."""
         itinerary, _ = get_accessible(self.itineraries, self.members, user_id, itinerary_id)
-        return self._item(self.messages.add(itinerary.id, user_id, content), user_id, lang)
+        return self.messages.add(itinerary.id, user_id, content)
+
+    def to_item(self, message: Message, user_id: int, lang: str) -> schemas.MessageItem:
+        return self._item(message, user_id, lang)
 
     # ------------------------------------------------------------------ 공통
     def _sender(self, message: Message, lang: str) -> schemas.Sender:

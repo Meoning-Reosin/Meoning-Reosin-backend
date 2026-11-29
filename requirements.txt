@@ -27,3 +27,5 @@ starlette==0.49.3
 typing-inspection==0.4.2
 typing_extensions==4.16.0
 uvicorn==0.39.0
+# 일정 대화 실시간 연결(WebSocket, API 60)을 uvicorn이 처리할 때 필요
+websockets==17.4
