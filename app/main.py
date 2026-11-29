@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from app.auth.router import router as auth_router
 from app.auth.router import users_router
 from app.bookmarks.router import router as bookmarks_router
+from app.chatbot.router import router as chatbot_router
 from app.core.config import get_settings
 from app.core.errors import AppError, app_error_handler
 from app.events.router import router as events_router
@@ -56,6 +57,7 @@ app.include_router(places_router)  # 관광지
 app.include_router(categories_router)  # 카테고리
 app.include_router(courses_router)  # 추천 코스
 app.include_router(events_router)  # 서울 행사 소식
+app.include_router(chatbot_router)  # 해치 챗봇
 app.include_router(recommendations_router)  # 다음 장소 추천, 연결 설명
 app.include_router(bookmarked_courses_router)  # 찜한 공개 코스 (/bookmarks/courses)
 app.include_router(bookmarks_router)  # 찜
