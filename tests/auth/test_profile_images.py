@@ -1,0 +1,83 @@
+"""프로필 사진 바꾸기·지우기 테스트 (API 41, 42). 진짜 폴더 대신 테스트용 임시 폴더에 저장한다."""
+
+from datetime import timedelta
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.auth.profile_images import URL_PREFIX, LocalProfileImageStorage, get_profile_image_storage
+from app.auth.repository import UserRepository, get_user_repository
+from app.core.config import Settings, get_settings
+from app.core.security import ACCESS_COOKIE, create_token
+from app.main import app
+
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 32
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+HEIC = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00"
+URL = "/api/v1/users/me/profile-image"
+
+
+@pytest.fixture
+def env(tmp_path):
+    settings = Settings(_env_file=None, jwt_secret="test-jwt-secret-that-is-long-enough-1234")
+    users = UserRepository()
+    storage = LocalProfileImageStorage(tmp_path)
+    app.dependency_overrides[get_settings] = lambda: settings
+    app.dependency_overrides[get_user_repository] = lambda: users
+    app.dependency_overrides[get_profile_image_storage] = lambda: storage
+    user = users.create(
+        provider="google", provider_user_id="sub", email="a@example.com", nickname="산책자",
+        profile_image_url="https://lh3.googleusercontent.com/a/photo", language="ko",
+        consents={"terms": True, "privacy": True}, terms_version="2026-11-27",
+    )
+    token, _ = create_token(settings, "access", str(user.id), timedelta(minutes=5))
+    client = TestClient(app)
+    client.cookies.set(ACCESS_COOKIE, token)
+    yield SimpleNamespace(client=client, dir=tmp_path, user=user)
+    app.dependency_overrides.clear()
+
+
+def put(client, data, name="me.jpg"):
+    return client.put(URL, files={"image": (name, data, "image/jpeg")})
+
+
+def test_upload_replace_and_delete(env):
+    first = put(env.client, JPEG).json()["profile_image_url"]
+    assert first.startswith(f"{URL_PREFIX}/{env.user.id}-") and first.endswith(".jpg")
+    assert len(list(env.dir.iterdir())) == 1
+
+    second = put(env.client, PNG).json()["profile_image_url"]
+    assert second.endswith(".png") and second != first
+    assert [p.name for p in env.dir.iterdir()] == [second.rsplit("/", 1)[1]]  # 예전 사진은 지움
+
+    body = env.client.delete(URL).json()
+    assert body["profile_image_url"] is None
+    assert list(env.dir.iterdir()) == []
+
+
+def test_delete_google_photo_only_clears_url(env):
+    assert env.client.delete(URL).json()["profile_image_url"] is None
+
+
+def test_upload_rules(env):
+    assert put(env.client, b"").json()["detail"]["code"] == "EMPTY_FILE"
+    r = put(env.client, HEIC)
+    assert (r.status_code, r.json()["detail"]["code"]) == (415, "PROFILE_IMAGE_UNSUPPORTED")
+    r = put(env.client, JPEG + b"\x00" * (5 * 1024 * 1024))
+    assert (r.status_code, r.json()["detail"]["code"]) == (413, "PROFILE_IMAGE_TOO_LARGE")
+    assert TestClient(app).put(URL, files={"image": ("a.jpg", JPEG, "image/jpeg")}).status_code == 401
+
+
+def test_account_deletion_removes_files(env):
+    put(env.client, JPEG)
+    assert env.client.delete("/api/v1/users/me").status_code == 204
+    assert list(env.dir.iterdir()) == []
+
+
+def test_storage_ignores_foreign_paths(tmp_path):
+    storage = LocalProfileImageStorage(tmp_path)
+    (tmp_path / "keep.jpg").write_bytes(b"x")
+    storage.delete("https://example.com/keep.jpg")
+    storage.delete(f"{URL_PREFIX}/../keep.jpg")
+    assert (tmp_path / "keep.jpg").exists()

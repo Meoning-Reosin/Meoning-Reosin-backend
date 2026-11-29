@@ -47,6 +47,14 @@ _ERRORS = {
         status.HTTP_401_UNAUTHORIZED,
         {"ko": "로그인이 만료되었습니다. 다시 로그인해 주세요.", "en": "Your session has expired. Please sign in again."},
     ),
+    "PROFILE_IMAGE_TOO_LARGE": (
+        status.HTTP_413_CONTENT_TOO_LARGE,
+        {"ko": "프로필 사진은 5MB 이하여야 합니다.", "en": "Profile photo must be 5MB or smaller."},
+    ),
+    "PROFILE_IMAGE_UNSUPPORTED": (
+        status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+        {"ko": "jpeg, png, webp 사진만 올릴 수 있습니다.", "en": "Only JPEG, PNG and WebP photos are supported."},
+    ),
 }
 
 register_errors(_ERRORS)

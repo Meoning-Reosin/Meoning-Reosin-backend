@@ -1,14 +1,42 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
 from app.core.errors import resolve_language
-from app.recognitions import client as recognition_client
+from app.main import app
+from app.places.repository import get_place_repository
 from app.recognitions import config
+from app.recognitions.client import Prediction, StubRecognizer, get_recognizer
 from app.recognitions.image_type import detect_image_type
+from app.recognitions.repository import RecognitionLogRepository, get_recognition_log_repository
 
 client = TestClient(app)
 URL = "/api/v1/recognitions"
+
+
+class FakeRecognizer:
+    """정해 둔 예측을 돌려주고, 받은 위치를 기억한다."""
+
+    def __init__(self, predictions):
+        self.predictions = predictions
+        self.received = None
+
+    def predict(self, image, lat, lng):
+        self.received = {"lat": lat, "lng": lng}
+        return self.predictions
+
+
+@pytest.fixture(autouse=True)
+def fresh_logs():
+    logs = RecognitionLogRepository()
+    app.dependency_overrides[get_recognition_log_repository] = lambda: logs
+    yield logs
+    app.dependency_overrides.pop(get_recognition_log_repository, None)
+    app.dependency_overrides.pop(get_recognizer, None)
+
+
+def use(recognizer):
+    app.dependency_overrides[get_recognizer] = lambda: recognizer
+    return recognizer
 
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 16
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
@@ -43,16 +71,22 @@ def test_resolve_language(header, expected):
 
 
 def test_matched():
-    res = upload()
+    res = upload()  # 기본 임시 인식기(fixed): 늘 1번 장소
     assert res.status_code == 200
-    assert res.json() == {"status": "matched", "place_id": 1, "confidence": 0.9}
+    body = res.json()
+    assert (body["status"], body["place_id"], body["confidence"], body["candidates"]) == ("matched", 1, 0.9, [])
+    assert body["recognition_id"] == 1
 
 
-def test_not_matched_when_low_confidence(monkeypatch):
-    monkeypatch.setattr(recognition_client, "predict", lambda image, lat, lng: recognition_client.Prediction(3, 0.2))
-    res = upload()
-    assert res.status_code == 200
-    assert res.json() == {"status": "not_matched", "place_id": None, "confidence": 0.2}
+def test_not_matched_returns_three_candidates(fresh_logs):
+    use(FakeRecognizer([Prediction(3, 0.2), Prediction(4, 0.15), Prediction(2, 0.1), Prediction(5, 0.05)]))
+    body = upload(headers={"Accept-Language": "en"}).json()
+    assert (body["status"], body["place_id"], body["confidence"]) == ("not_matched", None, 0.2)
+    assert [c["place_id"] for c in body["candidates"]] == [3, 4, 2]
+    assert body["candidates"][0]["name"] == body["candidates"][0]["name_en"]  # 영어 화면
+    assert body["candidates"][0]["thumbnail_url"] == "/api/v1/media/places/3.jpg"
+    log = fresh_logs.get(body["recognition_id"])
+    assert (log.is_success, log.candidates) == (False, (3, 4, 2))
 
 
 def test_threshold_is_configurable(monkeypatch):
@@ -61,17 +95,38 @@ def test_threshold_is_configurable(monkeypatch):
     assert res.json()["status"] == "not_matched"
 
 
-def test_location_is_passed_to_predict(monkeypatch):
-    received = {}
-
-    def fake_predict(image, lat, lng):
-        received.update(lat=lat, lng=lng)
-        return recognition_client.Prediction(1, 0.9)
-
-    monkeypatch.setattr(recognition_client, "predict", fake_predict)
+def test_location_is_passed_to_predict():
+    fake = use(FakeRecognizer([Prediction(1, 0.9)]))
     res = upload(data={"lat": "37.5658", "lng": "126.9751"})
     assert res.status_code == 200
-    assert received == {"lat": 37.5658, "lng": 126.9751}
+    assert fake.received == {"lat": 37.5658, "lng": 126.9751}
+
+
+def test_selection(fresh_logs):
+    use(FakeRecognizer([Prediction(3, 0.2), Prediction(4, 0.15)]))
+    rid = upload().json()["recognition_id"]
+    assert client.post(f"{URL}/{rid}/selection", json={"place_id": 4}).status_code == 204
+    assert fresh_logs.get(rid).selected_place_id == 4
+    assert client.post(f"{URL}/999/selection", json={"place_id": 4}).json()["detail"]["code"] == "RECOGNITION_NOT_FOUND"
+    assert client.post(f"{URL}/{rid}/selection", json={"place_id": 999}).json()["detail"]["code"] == "PLACE_NOT_FOUND"
+
+
+@pytest.mark.parametrize(
+    ("mode", "lat", "lng", "matched", "first"),
+    [
+        ("fixed", None, None, True, 1),
+        ("fail", None, None, False, 1),
+        ("location", 37.5655, 126.9733, True, 7),  # 배재학당 바로 앞
+        ("location", 37.5547, 126.9707, False, 7),  # 서울역 근처: 300m 안에 장소 없음 → 가까운 순 후보(배재학당 1.2km)
+        ("location", None, None, True, 1),  # 위치가 없으면 fixed처럼
+    ],
+)
+def test_stub_modes(mode, lat, lng, matched, first):
+    predictions = StubRecognizer(get_place_repository(), mode).predict(b"", lat, lng)
+    assert (predictions[0].confidence >= config.CONFIDENCE_THRESHOLD) is matched
+    assert predictions[0].place_id == first
+    assert all(p.confidence < config.CONFIDENCE_THRESHOLD for p in predictions[1:])
+    assert len(predictions) == 4
 
 
 def test_rejects_only_one_coordinate():
