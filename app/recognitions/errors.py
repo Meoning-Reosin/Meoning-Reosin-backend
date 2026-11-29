@@ -27,6 +27,10 @@ _ERRORS = {
             "en": "Unsupported image type. (jpeg, png, webp, heic)",
         },
     ),
+    "RECOGNITION_NOT_FOUND": (
+        status.HTTP_404_NOT_FOUND,
+        {"ko": "없는 인식 기록입니다.", "en": "Recognition not found."},
+    ),
 }
 
 register_errors(_ERRORS)

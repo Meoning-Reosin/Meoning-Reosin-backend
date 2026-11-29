@@ -14,10 +14,11 @@ router가 하는 일: 요청에서 값 꺼내기 → service에게 시키기 →
 from typing import Annotated
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Cookie, Depends, Query, Response, status
+from fastapi import APIRouter, Cookie, Depends, File, Query, Response, UploadFile, status
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.auth.google import GoogleOAuthClient, get_google_client
+from app.auth.profile_images import ALLOWED_TYPES, MAX_BYTES, ProfileImageStorage, get_profile_image_storage
 from app.auth.repository import UserRepository, get_user_repository
 from app.auth.schemas import (
     ConsentsResponse,
@@ -32,6 +33,9 @@ from app.auth.service import AuthService, LoginTokens, to_consents_response, to_
 from app.bookmarks.repository import BookmarkRepository, get_bookmark_repository
 from app.itineraries.repository import ItineraryRepository, get_itinerary_repository
 from app.itineraries.members import MemberRepository, get_member_repository
+from app.recognitions import errors as _recognition_errors  # noqa: F401  EMPTY_FILE 등록
+from app.recognitions.image_type import detect_image_type
+from app.recognitions.repository import RecognitionLogRepository, get_recognition_log_repository
 from app.public_courses.repository import CourseBookmarkRepository, get_course_bookmark_repository
 from app.core.config import Settings, get_settings
 from app.core.deps import CurrentUser
@@ -62,6 +66,8 @@ def get_auth_service(
     itineraries: Annotated[ItineraryRepository, Depends(get_itinerary_repository)],
     course_bookmarks: Annotated[CourseBookmarkRepository, Depends(get_course_bookmark_repository)],
     members: Annotated[MemberRepository, Depends(get_member_repository)],
+    recognition_logs: Annotated[RecognitionLogRepository, Depends(get_recognition_log_repository)],
+    profile_images: Annotated[ProfileImageStorage, Depends(get_profile_image_storage)],
 ) -> AuthService:
     # 탈퇴할 때 함께 지울 다른 기능의 데이터 (Q-33). 일정을 지우면 그 사람의 공개 코스도 사라진다.
     # 다른 사람 일정에 참여한 기록은 지우고, 남긴 메시지는 '탈퇴한 사용자'로 남긴다.
@@ -73,6 +79,8 @@ def get_auth_service(
             itineraries.delete_owned_by,
             course_bookmarks.delete_user,
             members.delete_user,
+            recognition_logs.forget_user,  # 인식 기록은 남기고 회원 번호만 지움
+            profile_images.delete_user,  # 올린 프로필 사진 파일
         ],
     )
 
@@ -222,6 +230,37 @@ def read_me(user: CurrentUser):
 def update_me(body: UpdateMeRequest, user: CurrentUser, service: ServiceDep):
     """닉네임·언어 고치기 (API 10). 보낸 값만 바뀐다."""
     return to_user_response(service.update_me(user, body.model_dump(exclude_none=True)))
+
+
+ProfileStorageDep = Annotated[ProfileImageStorage, Depends(get_profile_image_storage)]
+
+
+@users_router.put("/me/profile-image", response_model=UserResponse)
+async def put_profile_image(
+    user: CurrentUser,
+    service: ServiceDep,
+    storage: ProfileStorageDep,
+    image: Annotated[UploadFile, File(description="jpeg / png / webp, 5MB까지")],
+):
+    """프로필 사진 바꾸기 (API 41). 저장하고 새 사진 주소가 담긴 내 정보를 돌려준다. 예전 사진은 지운다."""
+    data = await image.read(MAX_BYTES + 1)
+    if not data:
+        raise AppError("EMPTY_FILE")
+    if len(data) > MAX_BYTES:
+        raise AppError("PROFILE_IMAGE_TOO_LARGE")
+    kind = detect_image_type(data)
+    if kind not in ALLOWED_TYPES:
+        raise AppError("PROFILE_IMAGE_UNSUPPORTED")
+    url = storage.save(user.id, data, ALLOWED_TYPES[kind])
+    storage.delete(user.profile_image_url)
+    return to_user_response(service.update_me(user, {"profile_image_url": url}))
+
+
+@users_router.delete("/me/profile-image", response_model=UserResponse)
+def delete_profile_image(user: CurrentUser, service: ServiceDep, storage: ProfileStorageDep):
+    """프로필 사진 지우기 (API 42). 화면은 기본 해치 이미지를 보여 준다. Google 사진도 지운 것으로 본다."""
+    storage.delete(user.profile_image_url)
+    return to_user_response(service.update_me(user, {"profile_image_url": None}))
 
 
 @users_router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)

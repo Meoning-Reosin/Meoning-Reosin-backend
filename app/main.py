@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app.auth.profile_images import profile_image_dir
 from app.auth.router import router as auth_router
 from app.auth.router import users_router
 from app.bookmarks.router import router as bookmarks_router
@@ -25,6 +26,7 @@ from app.events.router import router as events_router
 from app.invites.router import itinerary_router as invite_itinerary_router
 from app.invites.router import router as invites_router
 from app.itineraries.router import router as itineraries_router
+from app.languages.router import router as languages_router
 from app.messages.router import conversations_router
 from app.messages.router import router as messages_router
 from app.places.router import categories_router, courses_router, places_router
@@ -50,6 +52,7 @@ if _origins:
     )
 
 # --- 기능별 라우터 ---
+app.include_router(languages_router)  # 지원 언어
 app.include_router(auth_router)  # 회원: 로그인·토큰
 app.include_router(users_router)  # 회원: 내 정보
 app.include_router(recognitions_router)  # 사진 인식
@@ -75,6 +78,11 @@ app.include_router(public_courses_router)  # 공개 코스
 # TODO(인프라): Azure Blob Storage 가 생기면 사진을 그쪽에 올리고 places.json 의 주소만 Blob 주소로 바꾼다.
 _PLACE_IMAGES = Path(__file__).parent / "places" / "data" / "images"
 app.mount("/api/v1/media/places", StaticFiles(directory=_PLACE_IMAGES), name="place-images")
+
+# --- 프로필 사진 (임시: 서버 폴더, app/auth/profile_images.py). Blob이 생기면 이 줄을 지운다 ---
+_PROFILE_IMAGES = profile_image_dir()
+_PROFILE_IMAGES.mkdir(parents=True, exist_ok=True)
+app.mount("/api/v1/media/profiles", StaticFiles(directory=_PROFILE_IMAGES), name="profile-images")
 
 
 @app.get("/health")
