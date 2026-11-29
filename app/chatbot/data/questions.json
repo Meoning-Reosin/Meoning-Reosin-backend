@@ -1,0 +1,95 @@
+{
+  "_note": "해치(도승지) 질문과 답 (BOT-01, Q-44). keywords는 질문을 입력했을 때 이 답을 고르는 단어 (띄어쓰기 무시, 영어는 소문자). action은 '바로 가기' 버튼이 열 화면. 답 말투: 한국어는 도승지 말투, 영어는 평범한 말투 (프로토타입과 같음). dynamic: nearby(가까운 관광지 카드), next(지금 장소에서 갈 만한 곳).",
+  "fallback": {
+    "ko": "소인이 바로 찾지 못했사옵니다. 촬영, 가까운 관광지, 내 일정, 찜, 서울 행사, 공개 코스, 함께 걷기 가운데에서 다시 여쭈어 주시옵소서.",
+    "en": "I couldn't find that. Try asking about the camera, nearby places, walks, favorites, Seoul events, public walks, or walking together."
+  },
+  "greeting": {
+    "ko": "소인 도승지 해치, 문안 올리옵니다. 워크크에서 무엇을 찾고 계시옵니까?",
+    "en": "Hello, I'm Haechi. What would you like to find in Walk Creator Crew?"
+  },
+  "questions": [
+    {
+      "id": 1,
+      "text": {"ko": "사진으로 장소를 찾으려면?", "en": "How do I identify a place?"},
+      "answer": {
+        "ko": "하단 한가운데 촬영을 누르시옵소서. 사진을 찍거나 앨범에서 고르시면 어느 장소인지 알려 드리옵니다.",
+        "en": "Tap Capture in the middle of the bottom bar. Take a picture or choose one from your gallery, and I'll tell you where it is."
+      },
+      "keywords": ["촬영", "사진", "카메라", "인식", "찍", "photo", "camera", "picture", "identify"],
+      "action": {"label": {"ko": "촬영 열기", "en": "Open camera"}, "path": "/capture"}
+    },
+    {
+      "id": 2,
+      "text": {"ko": "가까운 관광지는 어디서 봐요?", "en": "Where are the places near me?"},
+      "answer": {
+        "ko": "하단 관광지에서 내 위치를 눌러주시옵소서. 가까운 명소를 지도로 살펴보실 수 있사옵니다.",
+        "en": "Open Places and tap Locate me to see the map around you."
+      },
+      "keywords": ["가까운", "주변", "근처", "지도", "위치", "관광지", "nearby", "near", "map", "around"],
+      "action": {"label": {"ko": "관광지 지도 열기", "en": "Open the map"}, "path": "/places"},
+      "dynamic": "nearby"
+    },
+    {
+      "id": 3,
+      "text": {"ko": "내 일정은 어디에 있나요?", "en": "Where are my walks?"},
+      "answer": {
+        "ko": "하단의 내 일정을 살펴주시옵소서. 만드신 일정과 초대받은 일정이 함께 있사옵니다.",
+        "en": "Open My walks at the bottom. Walks you created and walks you joined are there."
+      },
+      "keywords": ["일정", "내일정", "코스담", "walk", "trip", "itinerary", "plan"],
+      "action": {"label": {"ko": "내 일정 열기", "en": "Open my walks"}, "path": "/itineraries"}
+    },
+    {
+      "id": 4,
+      "text": {"ko": "찜한 장소를 보고 싶어요", "en": "Where are my favorites?"},
+      "answer": {
+        "ko": "마이페이지의 찜한 장소를 보시옵소서. 장소 화면의 ♥ 를 누르시면 찜하실 수 있사옵니다.",
+        "en": "Go to Profile, then Saved places. Tap ♥ on a place to save it."
+      },
+      "keywords": ["찜", "좋아요", "저장", "favorite", "saved", "save", "like"],
+      "action": {"label": {"ko": "찜 목록 열기", "en": "Open favorites"}, "path": "/favorites"}
+    },
+    {
+      "id": 5,
+      "text": {"ko": "서울 행사 일정이 궁금해요", "en": "Where are Seoul events?"},
+      "answer": {
+        "ko": "홈 배너를 옆으로 넘기시거나, 메뉴에서 서울 행사 소식을 골라주시옵소서.",
+        "en": "Swipe the home banner or choose Seoul events in the menu."
+      },
+      "keywords": ["행사", "축제", "공연", "전시", "event", "festival", "concert", "exhibition"],
+      "action": {"label": {"ko": "서울 행사 보기", "en": "See Seoul events"}, "path": "/events"}
+    },
+    {
+      "id": 6,
+      "text": {"ko": "친구와 함께 일정을 짜려면?", "en": "How do I plan a walk with friends?"},
+      "answer": {
+        "ko": "일정 화면에서 초대 링크 공유를 누르시어 벗에게 보내시옵소서. 링크를 연 벗이 함께 장소를 담고 대화할 수 있사옵니다.",
+        "en": "Open a walk and tap Share invite. Friends who open the link can add places and chat with you."
+      },
+      "keywords": ["친구", "함께", "같이", "초대", "동행", "대화", "채팅", "friend", "together", "invite", "chat", "share"],
+      "action": {"label": {"ko": "내 일정 열기", "en": "Open my walks"}, "path": "/itineraries"}
+    },
+    {
+      "id": 7,
+      "text": {"ko": "다른 사람의 코스를 보고 싶어요", "en": "Can I see other people's walks?"},
+      "answer": {
+        "ko": "전체 공개 코스에서 다른 이들이 걸은 길을 보실 수 있사옵니다. 마음에 드시면 따라 걷기로 내 일정에 담으시옵소서.",
+        "en": "Browse public walks to see routes others shared. Use Copy this walk to add one to your walks."
+      },
+      "keywords": ["다른사람", "공개", "인기", "추천코스", "따라", "community", "public", "popular", "others"],
+      "action": {"label": {"ko": "전체 공개 코스 보기", "en": "See public walks"}, "path": "/community"}
+    },
+    {
+      "id": 8,
+      "text": {"ko": "여기서 다음엔 어디로 갈까요?", "en": "Where should I go next?"},
+      "answer": {
+        "ko": "지금 계신 곳과 이야기가 이어지는 장소를 골라 드리옵니다. 관련 이야기 계속보기에서 더 살펴보시옵소서.",
+        "en": "Here are places connected to where you are. See more in Related stories."
+      },
+      "keywords": ["다음", "어디로", "이어서", "관련", "next", "related", "where to go"],
+      "action": {"label": {"ko": "관광지 지도 열기", "en": "Open the map"}, "path": "/places"},
+      "dynamic": "next"
+    }
+  ]
+}
