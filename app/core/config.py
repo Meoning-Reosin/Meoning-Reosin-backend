@@ -35,6 +35,12 @@ class Settings(BaseSettings):
     # 이 서버를 부를 수 있는 프론트 주소들. 쉼표로 구분 (예: http://127.0.0.1:5500)
     cors_origins: str = ""
 
+    # 외부 API 키 (app/external). 비어 있으면 그 기능은 임시 데이터나 "정보 없음"으로 동작한다.
+    seoul_api_key: str = ""  # 서울 열린데이터광장: 실시간 도시데이터(혼잡도), 문화행사
+    tour_api_key: str = ""  # 공공데이터포털: 한국관광공사 국문·영문 관광정보, 오디 (일반 인증키 Decoding)
+    tmap_key: str = ""  # 확장안: 도보 경로 (Q-50)
+    odsay_key: str = ""  # 확장안: 대중교통 경로 (Q-50)
+
     @property
     def google_configured(self) -> bool:
         return bool(self.google_client_id and self.google_client_secret)

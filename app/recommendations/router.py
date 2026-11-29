@@ -11,7 +11,8 @@ from fastapi import APIRouter, Depends, Query
 from app.core.deps import OptionalUser
 from app.core.errors import get_language
 from app.places.repository import PlaceRepository, get_place_repository
-from app.places.router import get_place_service
+from app.places.congestion import CongestionService
+from app.places.router import get_congestion_service, get_place_service
 from app.places.service import PlaceService
 from app.recommendations import schemas
 from app.recommendations.scorer import AxisScorer, get_axis_scorer
@@ -24,8 +25,9 @@ def get_recommendation_service(
     repo: Annotated[PlaceRepository, Depends(get_place_repository)],
     places: Annotated[PlaceService, Depends(get_place_service)],
     scorer: Annotated[AxisScorer, Depends(get_axis_scorer)],
+    congestion: Annotated[CongestionService, Depends(get_congestion_service)],
 ) -> RecommendationService:
-    return RecommendationService(repo, places, scorer)
+    return RecommendationService(repo, places, scorer, congestion=congestion)
 
 
 Service = Annotated[RecommendationService, Depends(get_recommendation_service)]

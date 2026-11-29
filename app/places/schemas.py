@@ -97,14 +97,27 @@ class OperatingInfoResponse(BaseModel):
     updated_at: datetime | None  # TourAPI에서 가져온 시각. 임시 데이터는 null
 
 
+# --- 15. 혼잡도 ---
+class CongestionResponse(BaseModel):
+    level: str | None  # 여유 / 보통 / 약간 붐빔 / 붐빔. 데이터가 없으면 null
+    level_code: Literal["relaxed", "normal", "slightly_crowded", "crowded"] | None  # 화면 번역·색에 쓰는 코드
+    message: str | None  # 서울시 안내 문구 (한국어만, 영어 화면에서는 null)
+    area_name: str | None  # 혼잡도를 가져온 지역 이름 (서울시 데이터는 지역 단위)
+    change_vs_yesterday_percent: float | None  # 확장안. 기록을 저장하지 않으므로 늘 null (Q-18)
+    source: str
+    updated_at: datetime | None  # 서울시 기준 시각 (한국 시간)
+    is_available: bool  # 지금 혼잡도를 받아 왔는지
+
+
 # --- 16. 해설 대본 ---
 class ScriptResponse(BaseModel):
     script_id: int
     language: str
     content: str
-    source: str  # odii
+    source: str  # odii(오디에서 받아 옴) / sample(오디를 못 받아 임시 대본)
     audio_url: str | None
     duration_seconds: int | None
+    title: str | None = None  # 오디 이야기 제목
 
 
 # --- 17. 카테고리 목록 ---

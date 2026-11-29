@@ -42,7 +42,7 @@ class RecommendationItem(BaseModel):
     walk_minutes: int
     expected_visit_minutes: int
     is_open_now: bool
-    congestion: str | None  # 혼잡도(15번 level). 서울시 데이터를 붙이기 전까지 null
+    congestion: str | None  # 혼잡도(15번 level). 서울시 데이터를 못 받으면 null
     matched_categories: list[str]  # 지금 장소와 같이 가진 카테고리 이름
     relation_summary: str  # 왜 추천했는지 한 줄
     categories: list[CategoryBrief]

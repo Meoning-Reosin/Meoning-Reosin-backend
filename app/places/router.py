@@ -14,8 +14,13 @@ from fastapi import APIRouter, Depends, Query
 
 from app.core.deps import OptionalUser
 from app.core.errors import get_language
+from app.external.deps import get_odii_api, get_seoul_api, get_tour_api
+from app.external.odii import OdiiApi
+from app.external.seoul import SeoulOpenApi
+from app.external.tour import TourApi
 from app.places import schemas
 from app.places.bookmark_reader import BookmarkReader, get_bookmark_reader
+from app.places.congestion import CongestionService
 from app.places.repository import PlaceRepository, get_place_repository
 from app.places.service import PlaceService
 
@@ -27,8 +32,17 @@ courses_router = APIRouter(prefix="/api/v1/courses", tags=["코스"])
 def get_place_service(
     repo: Annotated[PlaceRepository, Depends(get_place_repository)],
     bookmarks: Annotated[BookmarkReader, Depends(get_bookmark_reader)],
+    tour: Annotated[TourApi, Depends(get_tour_api)],
+    odii: Annotated[OdiiApi, Depends(get_odii_api)],
 ) -> PlaceService:
-    return PlaceService(repo, bookmarks)
+    return PlaceService(repo, bookmarks, tour=tour, odii=odii)
+
+
+def get_congestion_service(
+    repo: Annotated[PlaceRepository, Depends(get_place_repository)],
+    seoul: Annotated[SeoulOpenApi, Depends(get_seoul_api)],
+) -> CongestionService:
+    return CongestionService(repo, seoul)
 
 
 Service = Annotated[PlaceService, Depends(get_place_service)]
@@ -76,6 +90,13 @@ def get_place(place_id: int, service: Service, lang: Lang, user: OptionalUser):
 @places_router.get("/{place_id}/operating-info", response_model=schemas.OperatingInfoResponse)
 def get_operating_info(place_id: int, service: Service, lang: Lang):
     return service.get_operating_info(place_id, lang=lang)
+
+
+# --- 15. 혼잡도 ---
+@places_router.get("/{place_id}/congestion", response_model=schemas.CongestionResponse)
+def get_congestion(place_id: int, service: Annotated[CongestionService, Depends(get_congestion_service)], lang: Lang):
+    """서울시 실시간 도시데이터. 키가 없거나 받아 오지 못하면 level=null, is_available=false (200)."""
+    return service.get(place_id, lang=lang)
 
 
 # --- 16. 해설 대본 ---
