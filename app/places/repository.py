@@ -30,6 +30,7 @@ def pick(text: Localized | None, lang: str) -> str | None:
 class Category:
     id: int
     group: str  # history / sns / content / festival
+    axis: str | None  # 추천 축: era(시대) / building(건물) / religion(종교). 지역 카테고리는 None (거리순)
     name: Localized
     description: Localized
 
@@ -127,7 +128,9 @@ def get_place_repository() -> PlaceRepository:
 
 # --- JSON → 데이터 클래스 ---
 def _to_category(raw: dict) -> Category:
-    return Category(id=raw["id"], group=raw["group"], name=raw["name"], description=raw["description"])
+    return Category(
+        id=raw["id"], group=raw["group"], axis=raw.get("axis"), name=raw["name"], description=raw["description"]
+    )
 
 
 def _to_place(raw: dict) -> Place:

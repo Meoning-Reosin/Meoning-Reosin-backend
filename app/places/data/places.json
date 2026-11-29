@@ -1,15 +1,15 @@
 {
   "_note": "임시 데이터 (Q-26). 기획이 조사한 값, 오디 대본, TourAPI 운영 정보, 사진은 기획팀 제공본(images/ 폴더, 출처 확인 필요). 좌표·운영 시간은 대략값이다.",
   "categories": [
-    {"id": 1, "group": "history", "name": {"ko": "조선", "en": "Joseon"}, "description": {"ko": "조선 왕조와 이어지는 장소", "en": "Places tied to the Joseon dynasty"}},
-    {"id": 2, "group": "history", "name": {"ko": "개화기", "en": "Enlightenment era"}, "description": {"ko": "1880~1890년대 근대 문물이 들어오던 때", "en": "When modern ideas arrived in the 1880s-1890s"}},
-    {"id": 3, "group": "history", "name": {"ko": "대한제국", "en": "Korean Empire"}, "description": {"ko": "1897~1910년 대한제국 시기", "en": "The Korean Empire, 1897-1910"}},
-    {"id": 4, "group": "history", "name": {"ko": "독립운동", "en": "Independence movement"}, "description": {"ko": "나라를 되찾으려 한 사람들의 장소", "en": "Places of the fight for independence"}},
-    {"id": 5, "group": "history", "name": {"ko": "근대 건축", "en": "Modern architecture"}, "description": {"ko": "근대에 지은 서양식 건물", "en": "Western-style buildings of the modern era"}},
-    {"id": 6, "group": "history", "name": {"ko": "종교", "en": "Religion"}, "description": {"ko": "선교와 종교 활동이 있던 곳", "en": "Places of missions and faith"}},
-    {"id": 7, "group": "history", "name": {"ko": "정동·시청", "en": "Jeong-dong & City Hall"}, "description": {"ko": "덕수궁 주변 정동길 일대", "en": "Around Deoksugung and Jeongdong-gil"}},
-    {"id": 8, "group": "history", "name": {"ko": "종로", "en": "Jongno"}, "description": {"ko": "광화문에서 종로·대학로까지", "en": "From Gwanghwamun to Jongno and Daehak-ro"}},
-    {"id": 9, "group": "history", "name": {"ko": "서대문", "en": "Seodaemun"}, "description": {"ko": "독립문 일대", "en": "Around Independence Gate"}}
+    {"id": 1, "group": "history", "axis": "era", "name": {"ko": "조선", "en": "Joseon"}, "description": {"ko": "조선 왕조와 이어지는 장소", "en": "Places tied to the Joseon dynasty"}},
+    {"id": 2, "group": "history", "axis": "era", "name": {"ko": "개화기", "en": "Enlightenment era"}, "description": {"ko": "1880~1890년대 근대 문물이 들어오던 때", "en": "When modern ideas arrived in the 1880s-1890s"}},
+    {"id": 3, "group": "history", "axis": "era", "name": {"ko": "대한제국", "en": "Korean Empire"}, "description": {"ko": "1897~1910년 대한제국 시기", "en": "The Korean Empire, 1897-1910"}},
+    {"id": 4, "group": "history", "axis": "era", "name": {"ko": "독립운동", "en": "Independence movement"}, "description": {"ko": "나라를 되찾으려 한 사람들의 장소", "en": "Places of the fight for independence"}},
+    {"id": 5, "group": "history", "axis": "building", "name": {"ko": "근대 건축", "en": "Modern architecture"}, "description": {"ko": "근대에 지은 서양식 건물", "en": "Western-style buildings of the modern era"}},
+    {"id": 6, "group": "history", "axis": "religion", "name": {"ko": "종교", "en": "Religion"}, "description": {"ko": "선교와 종교 활동이 있던 곳", "en": "Places of missions and faith"}},
+    {"id": 7, "group": "history", "axis": null, "name": {"ko": "정동·시청", "en": "Jeong-dong & City Hall"}, "description": {"ko": "덕수궁 주변 정동길 일대", "en": "Around Deoksugung and Jeongdong-gil"}},
+    {"id": 8, "group": "history", "axis": null, "name": {"ko": "종로", "en": "Jongno"}, "description": {"ko": "광화문에서 종로·대학로까지", "en": "From Gwanghwamun to Jongno and Daehak-ro"}},
+    {"id": 9, "group": "history", "axis": null, "name": {"ko": "서대문", "en": "Seodaemun"}, "description": {"ko": "독립문 일대", "en": "Around Independence Gate"}}
   ],
   "places": [
     {

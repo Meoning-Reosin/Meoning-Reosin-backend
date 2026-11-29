@@ -23,6 +23,7 @@ from app.core.errors import AppError, app_error_handler
 from app.itineraries.router import router as itineraries_router
 from app.places.router import categories_router, courses_router, places_router
 from app.recognitions.router import router as recognitions_router
+from app.recommendations.router import router as recommendations_router
 
 app = FastAPI(title="워크크 API")
 
@@ -46,6 +47,7 @@ app.include_router(recognitions_router)  # 사진 인식
 app.include_router(places_router)  # 관광지
 app.include_router(categories_router)  # 카테고리
 app.include_router(courses_router)  # 추천 코스
+app.include_router(recommendations_router)  # 다음 장소 추천, 연결 설명
 app.include_router(bookmarks_router)  # 찜
 app.include_router(itineraries_router)  # 여행 일정
 
