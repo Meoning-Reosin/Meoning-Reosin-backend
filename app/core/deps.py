@@ -41,6 +41,11 @@ def _user_from_token(settings: Settings, repo: UserRepository, token: str | None
         return None
 
 
+def user_from_access_token(settings: Settings, repo: UserRepository, token: str | None) -> User | None:
+    """WebSocket처럼 의존성(Depends)을 쓰기 어려운 곳에서 쿠키 토큰으로 회원을 찾을 때 쓴다."""
+    return _user_from_token(settings, repo, token)
+
+
 def get_optional_user(
     settings: Annotated[Settings, Depends(get_settings)],
     repo: Annotated[UserRepository, Depends(get_user_repository)],
