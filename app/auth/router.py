@@ -28,6 +28,7 @@ from app.auth.mailer import Mailer, get_mailer
 from app.auth.profile_images import ALLOWED_TYPES, MAX_BYTES, ProfileImageStorage, get_profile_image_storage
 from app.auth.repository import UserRepository, get_user_repository
 from app.auth.schemas import (
+    ChangePasswordRequest,
     ConsentsResponse,
     EmailCodeRequest,
     EmailLoginRequest,
@@ -385,6 +386,15 @@ def delete_profile_image(user: CurrentUser, service: ServiceDep, storage: Profil
     """프로필 사진 지우기 (API 42). 화면은 기본 해치 이미지를 보여 준다. Google 사진도 지운 것으로 본다."""
     storage.delete(user.profile_image_url)
     return to_user_response(service.update_me(user, {"profile_image_url": None}))
+
+
+@users_router.put("/me/password", status_code=status.HTTP_204_NO_CONTENT)
+def change_password(body: ChangePasswordRequest, user: CurrentUser, settings: SettingsDep, emails: EmailServiceDep):
+    """비밀번호 바꾸기 (이메일 회원). 다른 기기의 로그인은 끊고, 지금 기기는 새 로그인 쿠키로 계속 쓴다."""
+    tokens = emails.change_password(user, body.current_password, body.new_password)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    _set_login_cookies(response, settings, tokens)
+    return response
 
 
 @users_router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)

@@ -241,3 +241,72 @@ def test_mail_text_has_code_in_both_languages():
     assert "123456" in compose("signup", "123456", "ko")[1]
     subject, body = compose("reset", "654321", "en")
     assert "Password reset" in subject and "654321" in body
+
+
+# ---------------------------------------------------------------- 비밀번호 바꾸기 (로그인한 상태)
+
+URL_CHANGE = "/api/v1/users/me/password"
+
+
+def test_change_password_keeps_this_device_and_logs_out_others(env):
+    signup(env)
+    other = TestClient(app)  # 다른 기기
+    assert other.post("/api/v1/auth/email/login", json={"email": EMAIL, "password": PASSWORD}).status_code == 200
+    other_refresh = other.cookies.get("wcc_refresh")
+
+    response = env.client.put(URL_CHANGE, json={"current_password": PASSWORD, "new_password": "newWalk2027"})
+    assert response.status_code == 204
+    assert env.client.get("/api/v1/users/me").status_code == 200  # 지금 기기는 계속 로그인
+    assert env.client.post("/api/v1/auth/refresh").status_code == 200  # 새 리프레시 토큰도 동작
+
+    other.cookies.clear()
+    other.cookies.set("wcc_refresh", other_refresh, path="/api/v1/auth")
+    assert other.post("/api/v1/auth/refresh").status_code == 401  # 다른 기기는 로그아웃
+
+    env.client.cookies.clear()
+    assert env.client.post("/api/v1/auth/email/login", json={"email": EMAIL, "password": "newWalk2027"}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("current", "new", "code"),
+    [
+        ("wrong1234", "newWalk2027", "CURRENT_PASSWORD_WRONG"),
+        (PASSWORD, "short1", "WEAK_PASSWORD"),
+        (PASSWORD, PASSWORD, "PASSWORD_SAME"),
+    ],
+)
+def test_change_password_rules(env, current, new, code):
+    signup(env)
+    response = env.client.put(URL_CHANGE, json={"current_password": current, "new_password": new})
+    assert response.json()["detail"]["code"] == code
+    assert response.status_code != 401  # 401이면 프론트가 로그인 만료로 착각한다
+
+
+def test_change_password_locks_after_five_wrong_tries(env):
+    signup(env)
+    for _ in range(5):
+        env.client.put(URL_CHANGE, json={"current_password": "wrong1234", "new_password": "newWalk2027"})
+    locked = env.client.put(URL_CHANGE, json={"current_password": PASSWORD, "new_password": "newWalk2027"})
+    assert locked.json()["detail"]["code"] == "LOGIN_LOCKED"
+
+
+def test_change_password_not_for_social_accounts(env):
+    user = env.store.create(
+        provider="kakao",
+        provider_user_id="k-1",
+        email=None,
+        nickname="카카오",
+        profile_image_url=None,
+        language="ko",
+        consents={},
+        terms_version="v",
+    )
+    from app.core.deps import get_current_user
+
+    app.dependency_overrides[get_current_user] = lambda: user
+    response = env.client.put(URL_CHANGE, json={"current_password": "x", "new_password": "newWalk2027"})
+    assert response.json()["detail"]["code"] == "PASSWORD_NOT_SET"
+
+
+def test_change_password_requires_login(env):
+    assert env.client.put(URL_CHANGE, json={"current_password": "a", "new_password": "b"}).status_code == 401

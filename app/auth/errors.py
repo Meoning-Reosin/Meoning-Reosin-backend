@@ -121,4 +121,26 @@ _ERRORS.update(
     }
 )
 
+# --- 로그인한 상태에서 비밀번호 바꾸기 ---
+# 401을 쓰지 않는다: 프론트가 401이면 로그인 만료로 보고 토큰을 새로 받으려 하기 때문
+_ERRORS.update(
+    {
+        "PASSWORD_NOT_SET": (
+            status.HTTP_400_BAD_REQUEST,
+            {
+                "ko": "소셜 로그인으로 가입한 계정은 비밀번호가 없습니다. 가입한 서비스에서 바꿔 주세요.",
+                "en": "Accounts that sign in with a social account have no password here.",
+            },
+        ),
+        "CURRENT_PASSWORD_WRONG": (
+            status.HTTP_400_BAD_REQUEST,
+            {"ko": "지금 비밀번호가 맞지 않습니다.", "en": "Your current password is incorrect."},
+        ),
+        "PASSWORD_SAME": (
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            {"ko": "새 비밀번호가 지금 비밀번호와 같습니다.", "en": "The new password is the same as the current one."},
+        ),
+    }
+)
+
 register_errors(_ERRORS)
