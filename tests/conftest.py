@@ -13,6 +13,7 @@ from app.external.seoul import SeoulOpenApi
 from app.external.tmap import TmapApi
 from app.external.tour import TourApi
 from app.main import app
+from app.notifications.repository import NotificationRepository, get_notification_repository
 
 
 @pytest.fixture(autouse=True)
@@ -21,4 +22,6 @@ def _no_real_external_apis():
     app.dependency_overrides[deps.get_tour_api] = lambda: TourApi("")
     app.dependency_overrides[deps.get_odii_api] = lambda: OdiiApi("")
     app.dependency_overrides[deps.get_tmap_api] = lambda: TmapApi("")
+    notifications = NotificationRepository()  # 테스트마다 빈 알림함
+    app.dependency_overrides[get_notification_repository] = lambda: notifications
     yield

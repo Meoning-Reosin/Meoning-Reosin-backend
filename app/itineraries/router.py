@@ -24,6 +24,8 @@ from app.itineraries import schemas
 from app.itineraries.members import MemberRepository, get_member_repository
 from app.itineraries.repository import ItineraryRepository, get_itinerary_repository
 from app.itineraries.service import ItineraryService
+from app.notifications.router import Notifications
+from app.notifications.service import safe
 from app.places.repository import PlaceRepository, get_place_repository
 
 router = APIRouter(prefix="/api/v1/itineraries", tags=["여행 일정"])
@@ -99,9 +101,11 @@ def update_itinerary(
 
 
 @router.delete("/{itinerary_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_itinerary(itinerary_id: int, user: CurrentUser, service: Service):
-    """여행 일정 지우기 (API 27). 담긴 장소도 모두 지운다."""
+def delete_itinerary(itinerary_id: int, user: CurrentUser, service: Service, notifications: Notifications):
+    """여행 일정 지우기 (API 27). 담긴 장소도 모두 지운다. 참여자에게 '일정이 삭제됐어요' 알림."""
+    notify_deleted = notifications.itinerary_deleting(itinerary_id, user.id)  # 지우기 전에 받는 사람 기억
     service.delete(user.id, itinerary_id)
+    safe(notify_deleted)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

@@ -30,6 +30,8 @@ from app.messages.realtime import (
 )
 from app.messages.repository import MessageRepository, get_message_repository
 from app.messages.service import MessageService
+from app.notifications.router import Notifications
+from app.notifications.service import safe
 
 conversations_router = APIRouter(prefix="/api/v1/conversations", tags=["함께하기"])
 router = APIRouter(prefix="/api/v1/itineraries", tags=["함께하기"])
@@ -74,10 +76,14 @@ async def send_message(
     service: Service,
     lang: Lang,
     hub: Annotated[MessageHub, Depends(get_message_hub)],
+    notifications: Notifications,
 ):
-    """저장한 뒤(나중에 DB라 스레드에서) 같은 일정에 연결된 사람 모두에게 바로 알린다."""
+    """저장한 뒤(나중에 DB라 스레드에서) 같은 일정에 연결된 사람 모두에게 바로 알린다.
+    대화 화면을 열어 두지 않은 사람에게는 알림(64번 목록)을 남긴다."""
     message = await run_in_threadpool(service.send_message, user.id, itinerary_id, body.content)
     await hub.broadcast(itinerary_id, lambda receiver_id, receiver_lang: service.realtime_payload(message, receiver_id, receiver_lang))
+    watching = hub.user_ids(itinerary_id)
+    await run_in_threadpool(safe, lambda: notifications.message_sent(itinerary_id, user.id, message.content, watching))
     return service.to_item(message, user.id, lang)
 
 

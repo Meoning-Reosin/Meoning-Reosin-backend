@@ -35,6 +35,10 @@ class MessageHub:
                 if not room:
                     self._rooms.pop(itinerary_id, None)
 
+    def user_ids(self, itinerary_id: int) -> set[int]:
+        """지금 이 일정 대화 화면을 열어 둔 회원들 (이 사람들에게는 알림을 따로 남기지 않는다)."""
+        return {user_id for user_id, _ in self._rooms.get(itinerary_id, {}).values()}
+
     def count(self, itinerary_id: int) -> int:
         return len(self._rooms.get(itinerary_id, {}))
 
