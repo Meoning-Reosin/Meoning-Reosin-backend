@@ -20,6 +20,8 @@ from app.invites.repository import InviteRepository, get_invite_repository
 from app.invites.service import InviteService
 from app.itineraries.members import MemberRepository, get_member_repository
 from app.itineraries.repository import ItineraryRepository, get_itinerary_repository
+from app.notifications.router import Notifications
+from app.notifications.service import safe
 from app.places.repository import PlaceRepository, get_place_repository
 
 router = APIRouter(prefix="/api/v1/invites", tags=["함께하기"])
@@ -53,9 +55,13 @@ def preview_invite(token: str, service: Service, user: OptionalUser, lang: Annot
 
 
 @router.post("/{token}/join", response_model=schemas.JoinResponse)
-def join_invite(token: str, user: CurrentUser, service: Service):
-    """이미 함께하는 중이면 그대로 200 (joined=false). 인원이 다 찼으면 409 ITINERARY_FULL."""
-    return service.join(token, user.id)
+def join_invite(token: str, user: CurrentUser, service: Service, notifications: Notifications):
+    """이미 함께하는 중이면 그대로 200 (joined=false). 인원이 다 찼으면 409 ITINERARY_FULL.
+    새로 참여하면 만든 사람과 다른 참여자에게 알림."""
+    result = service.join(token, user.id)
+    if result.joined:
+        safe(lambda: notifications.member_joined(result.itinerary_id, user.id))
+    return result
 
 
 @itinerary_router.get("/{itinerary_id}/members", response_model=schemas.MemberListResponse)
@@ -65,7 +71,8 @@ def list_members(itinerary_id: int, user: CurrentUser, service: Service):
 
 
 @itinerary_router.delete("/{itinerary_id}/members/me", status_code=status.HTTP_204_NO_CONTENT)
-def leave_itinerary(itinerary_id: int, user: CurrentUser, service: Service):
-    """참여자가 스스로 나간다. 만든 사람은 422 OWNER_CANNOT_LEAVE."""
+def leave_itinerary(itinerary_id: int, user: CurrentUser, service: Service, notifications: Notifications):
+    """참여자가 스스로 나간다. 만든 사람은 422 OWNER_CANNOT_LEAVE. 남은 사람에게 알림."""
     service.leave(user.id, itinerary_id)
+    safe(lambda: notifications.member_left(itinerary_id, user.id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)

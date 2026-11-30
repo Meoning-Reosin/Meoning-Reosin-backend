@@ -31,6 +31,8 @@ from app.itineraries.router import router as itineraries_router
 from app.languages.router import router as languages_router
 from app.messages.router import conversations_router
 from app.messages.router import router as messages_router
+from app.notifications.router import router as notifications_router
+from app.notifications.router import settings_router as notification_settings_router
 from app.places.router import categories_router, courses_router, places_router
 from app.public_courses.router import bookmarked_router as bookmarked_courses_router
 from app.public_courses.router import publication_router
@@ -75,6 +77,8 @@ app.include_router(invites_router)  # 초대 미리보기·참여
 app.include_router(messages_router)  # 일정 대화
 app.include_router(conversations_router)  # 대화 목록
 app.include_router(public_courses_router)  # 공개 코스
+app.include_router(notifications_router)  # 알림
+app.include_router(notification_settings_router)  # 알림 설정 (/users/me/notification-settings)
 
 # --- 관광지 사진 (임시) ---
 # app/places/data/images/{장소 번호}.jpg 를 /api/v1/media/places/{장소 번호}.jpg 로 내보낸다.

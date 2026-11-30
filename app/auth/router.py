@@ -33,6 +33,7 @@ from app.auth.service import AuthService, LoginTokens, to_consents_response, to_
 from app.bookmarks.repository import BookmarkRepository, get_bookmark_repository
 from app.itineraries.repository import ItineraryRepository, get_itinerary_repository
 from app.itineraries.members import MemberRepository, get_member_repository
+from app.notifications.repository import NotificationRepository, get_notification_repository
 from app.recognitions import errors as _recognition_errors  # noqa: F401  EMPTY_FILE 등록
 from app.recognitions.image_type import detect_image_type
 from app.recognitions.repository import RecognitionLogRepository, get_recognition_log_repository
@@ -68,6 +69,7 @@ def get_auth_service(
     members: Annotated[MemberRepository, Depends(get_member_repository)],
     recognition_logs: Annotated[RecognitionLogRepository, Depends(get_recognition_log_repository)],
     profile_images: Annotated[ProfileImageStorage, Depends(get_profile_image_storage)],
+    notifications: Annotated[NotificationRepository, Depends(get_notification_repository)],
 ) -> AuthService:
     # 탈퇴할 때 함께 지울 다른 기능의 데이터 (Q-33). 일정을 지우면 그 사람의 공개 코스도 사라진다.
     # 다른 사람 일정에 참여한 기록은 지우고, 남긴 메시지는 '탈퇴한 사용자'로 남긴다.
@@ -81,6 +83,7 @@ def get_auth_service(
             members.delete_user,
             recognition_logs.forget_user,  # 인식 기록은 남기고 회원 번호만 지움
             profile_images.delete_user,  # 올린 프로필 사진 파일
+            notifications.delete_user,  # 받은 알림·알림 설정 (남의 알림 속 내 이름은 '탈퇴한 사용자')
         ],
     )
 
