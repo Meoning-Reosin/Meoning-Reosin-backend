@@ -61,6 +61,23 @@ def get_json(http: httpx.Client, url: str, params: dict | None = None, *, name: 
         return None
 
 
+def post_json(http: httpx.Client, url: str, body: dict, *, headers: dict | None = None, name: str) -> Any | None:
+    """POST(JSON) 해서 JSON을 돌려준다. 실패하면 None (get_json과 같은 규칙)."""
+    try:
+        response = http.post(url, json=body, headers=headers, timeout=TIMEOUT_SECONDS)
+    except httpx.HTTPError as exc:
+        log.warning("%s 호출 실패: %s", name, type(exc).__name__)
+        return None
+    if response.status_code != 200:
+        log.warning("%s 응답 %s: %s", name, response.status_code, _mask(response.text[:200]))
+        return None
+    try:
+        return response.json()
+    except ValueError:
+        log.warning("%s JSON이 아닌 응답: %s", name, _mask(response.text[:200]))
+        return None
+
+
 def normalize_key(key: str) -> str:
     """공공데이터포털에서 Encoding 키(%2B 같은 글자 포함)를 넣었어도 Decoding 키로 바꿔 쓴다 (두 번 인코딩 방지)."""
     key = key.strip()

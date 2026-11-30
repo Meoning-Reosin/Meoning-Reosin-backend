@@ -8,6 +8,7 @@ from functools import lru_cache
 from app.core.config import get_settings
 from app.external.odii import OdiiApi
 from app.external.seoul import SeoulOpenApi
+from app.external.tmap import TmapApi
 from app.external.tour import TourApi
 
 
@@ -24,3 +25,8 @@ def get_tour_api() -> TourApi:
 @lru_cache
 def get_odii_api() -> OdiiApi:
     return OdiiApi(get_settings().tour_api_key)
+
+
+@lru_cache
+def get_tmap_api() -> TmapApi:
+    return TmapApi(get_settings().tmap_key)
