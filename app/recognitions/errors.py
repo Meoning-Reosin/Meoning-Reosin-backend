@@ -27,6 +27,27 @@ _ERRORS = {
             "en": "Unsupported image type. (jpeg, png, webp, heic)",
         },
     ),
+    "HEIC_NOT_SUPPORTED": (
+        status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+        {
+            "ko": "HEIC 사진은 인식할 수 없어요. JPEG나 PNG 사진으로 다시 시도해 주세요.",
+            "en": "HEIC photos can't be recognized. Please try a JPEG or PNG photo.",
+        },
+    ),
+    "IMAGE_UNREADABLE": (
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        {
+            "ko": "사진을 읽을 수 없어요. 다른 사진으로 다시 시도해 주세요.",
+            "en": "We couldn't read this photo. Please try another one.",
+        },
+    ),
+    "RECOGNITION_UNAVAILABLE": (
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        {
+            "ko": "지금은 사진 인식을 할 수 없어요. 잠시 후 다시 시도해 주세요.",
+            "en": "Photo recognition is unavailable right now. Please try again shortly.",
+        },
+    ),
     "RECOGNITION_NOT_FOUND": (
         status.HTTP_404_NOT_FOUND,
         {"ko": "없는 인식 기록입니다.", "en": "Recognition not found."},

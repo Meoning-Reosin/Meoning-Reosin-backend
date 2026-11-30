@@ -41,6 +41,16 @@ class Settings(BaseSettings):
     tmap_key: str = ""  # 확장안: 도보 경로 (Q-50)
     odsay_key: str = ""  # 확장안: 대중교통 경로 (Q-50)
 
+    # Azure AI Vision (사진 인식). 셋 다 있어야 진짜 인식기를 쓰고, 하나라도 비면 임시 인식기를 쓴다.
+    azure_vision_endpoint: str = ""
+    azure_vision_key: str = ""
+    # PostgreSQL 주소 (예: postgresql://계정:비밀번호@서버:5432/DB?sslmode=require). 지금은 사진 인식 참조 벡터만 읽는다.
+    database_url: str = ""
+
+    @property
+    def vision_configured(self) -> bool:
+        return bool(self.azure_vision_endpoint and self.azure_vision_key and self.database_url)
+
     @property
     def google_configured(self) -> bool:
         return bool(self.google_client_id and self.google_client_secret)

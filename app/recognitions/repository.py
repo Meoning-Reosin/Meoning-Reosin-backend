@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 class RecognitionLog:
     id: int
     user_id: int | None  # 비회원이면 None
-    predicted_place_id: int
+    predicted_place_id: int | None  # 근처에 장소가 없어 예측이 없으면 None
     confidence: float
     is_success: bool
     candidates: tuple[int, ...]  # 실패 때 보여 준 후보 장소
