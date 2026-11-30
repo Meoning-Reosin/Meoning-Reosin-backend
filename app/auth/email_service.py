@@ -12,6 +12,10 @@
    회원이 아니어도 똑같이 성공으로 답한다 (가입 여부를 알 수 없게).
 2. POST /auth/email/password-reset {email, code, new_password}: 바꾸고, 모든 기기의 로그인을 끊는다.
 
+비밀번호 바꾸기 (로그인한 상태): PUT /users/me/password {current_password, new_password}
+   지금 비밀번호가 맞아야 한다 (5번 틀리면 로그인과 같이 10분 잠금). 다른 기기의 로그인은 끊고,
+   지금 기기는 새 토큰으로 계속 로그인해 둔다.
+
 이메일은 앞뒤 공백을 지우고 소문자로 바꿔 쓴다.
 """
 
@@ -106,3 +110,23 @@ class EmailAuthService:
         self.repo.update(user.id, password_hash=hash_password(new_password))
         self.repo.revoke_all_refresh_tokens(user.id)
         self.codes.clear_failures(email)
+
+    # ------------------------------------------------------------------ 비밀번호 바꾸기 (로그인한 상태)
+    def change_password(self, user: User, current_password: str, new_password: str) -> LoginTokens:
+        if user.provider != "email" or not user.password_hash:
+            raise AppError("PASSWORD_NOT_SET")
+        email = normalize_email(user.email or "")
+        locked = self.codes.locked_seconds(email)
+        if locked:
+            raise AppError("LOGIN_LOCKED", retry_after=locked)
+        if not verify_password(user.password_hash, current_password):
+            self.codes.record_failure(email)
+            raise AppError("CURRENT_PASSWORD_WRONG")
+        if not is_valid_password(new_password):
+            raise AppError("WEAK_PASSWORD")
+        if verify_password(user.password_hash, new_password):
+            raise AppError("PASSWORD_SAME")
+        self.repo.update(user.id, password_hash=hash_password(new_password))
+        self.codes.clear_failures(email)
+        self.repo.revoke_all_refresh_tokens(user.id)  # 다른 기기 로그아웃
+        return self.auth.issue_tokens(user)  # 지금 기기는 새 토큰으로 계속

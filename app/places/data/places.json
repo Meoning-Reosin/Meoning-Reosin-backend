@@ -266,7 +266,7 @@
       "area": {"ko": "정동 · 근대 건축", "en": "Jeong-dong · Modern architecture"},
       "address": "서울 중구 덕수궁길 130",
       "lat": 37.5671, "lng": 126.9745,
-      "category_ids": [5, 6, 7], "congestion_area": "덕수궁길·정동길", "tour": {}, "odii": {"en": "Central Hall of the Salvation Army"},
+      "category_ids": [5, 6, 7], "congestion_area": "덕수궁길·정동길", "tour": {"ko": ["2762858", "14"]}, "odii": {"en": "Central Hall of the Salvation Army"},
       "expected_visit_minutes": 20,
       "thumbnail_url": "/api/v1/media/places/10.jpg",
       "images": [{"image_id": 10, "url": "/api/v1/media/places/10.jpg", "author": null, "license": null, "license_url": null, "source": "기획팀 제공 (출처 확인 필요)"}],

@@ -67,6 +67,13 @@ class EmailLoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class ChangePasswordRequest(BaseModel):
+    """로그인한 이메일 회원이 비밀번호를 바꾼다."""
+
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=1, max_length=128, description="8~64자, 영문과 숫자 포함")
+
+
 class PasswordResetRequest(BaseModel):
     email: EmailStr
     code: str = Field(min_length=6, max_length=6)
