@@ -2,6 +2,7 @@
 
 오류 응답 모양 (모든 API 공통):
     {"detail": {"code": "PLACE_NOT_FOUND", "message": "없는 장소입니다."}}
+    (필요하면 값이 더 붙는다. 예: {"code": "EMAIL_ALREADY_USED", "message": "...", "provider": "google"})
 프론트는 code로 분기하고, message는 화면에 그대로 보여줘도 된다.
 
 쓰는 방법
@@ -47,11 +48,13 @@ register_errors(
 class AppError(Exception):
     """우리 서비스의 오류. code는 register_errors로 등록한 코드여야 한다."""
 
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, **extra: str) -> None:
+        """extra: 응답 detail에 함께 넣을 값 (예: provider="google"). 프론트가 문구를 고를 때 쓴다."""
         if code not in _REGISTRY:
             raise KeyError(f"등록되지 않은 오류 코드: {code}")
         super().__init__(code)
         self.code = code
+        self.extra = extra
 
     @property
     def status_code(self) -> int:
@@ -90,6 +93,6 @@ def error_response(exc: AppError, lang: str) -> JSONResponse:
         headers = {"WWW-Authenticate": "Bearer"}
     return JSONResponse(
         status_code=exc.status_code,
-        content={"detail": {"code": exc.code, "message": exc.message(lang)}},
+        content={"detail": {"code": exc.code, "message": exc.message(lang), **exc.extra}},
         headers=headers,
     )

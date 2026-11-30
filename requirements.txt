@@ -2,11 +2,17 @@
 #프로젝트에 필요한 패키지들을 명시한 requirements.txt 파일입니다. 이 파일을 사용하여 프로젝트 환경을 설정할 수 있습니다.
 annotated-doc==0.0.5
 annotated-types==0.7.0
+# 이메일 가입 비밀번호 저장 (argon2id)
+argon2-cffi==25.1.0
+argon2-cffi-bindings==26.2.0
 anyio==4.12.1
 certifi==2026.11.20
 cffi==2.1.1
 click==8.1.8
 cryptography==50.0.2
+dnspython==2.9.2
+# 이메일 주소 형식 확인 (pydantic EmailStr)
+email-validator==2.4.0
 exceptiongroup==1.3.2
 fastapi==0.128.8
 h11==0.16.0

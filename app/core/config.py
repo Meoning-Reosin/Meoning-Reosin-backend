@@ -17,6 +17,27 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
     google_redirect_uri: str = "http://127.0.0.1:8000/api/v1/auth/oauth/google/callback"
 
+    # 카카오 로그인 (카카오 디벨로퍼스 > 앱 > 플랫폼 키 > REST API 키)
+    kakao_client_id: str = ""  # REST API 키
+    kakao_client_secret: str = ""  # REST API 키 아래 클라이언트 시크릿
+    kakao_redirect_uri: str = "http://127.0.0.1:8000/api/v1/auth/oauth/kakao/callback"
+
+    # 네이버 로그인 (네이버 개발자센터 > Application > 내 애플리케이션)
+    naver_client_id: str = ""
+    naver_client_secret: str = ""
+    naver_redirect_uri: str = "http://127.0.0.1:8000/api/v1/auth/oauth/naver/callback"
+
+    # 이메일 인증·비밀번호 재설정 메일
+    # console: 메일을 보내지 않고 서버 로그에 코드를 찍는다 (로컬 개발 기본값, 앱 비밀번호를 나누지 않아도 됨)
+    # smtp: 실제로 보낸다 (Gmail: smtp.gmail.com, 465, 계정 + 앱 비밀번호)
+    mail_mode: str = "console"
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 465
+    smtp_username: str = ""
+    smtp_password: str = ""  # Gmail 앱 비밀번호 (계정 비밀번호 아님)
+    mail_from: str = ""  # 비우면 smtp_username
+    mail_from_name: str = "워크크"
+
     # JWT. 비어 있으면 서버를 켤 때마다 임시 비밀키를 만든다(재시작하면 로그인이 풀림).
     jwt_secret: str = ""
     jwt_algorithm: str = "HS256"
@@ -54,6 +75,14 @@ class Settings(BaseSettings):
     @property
     def google_configured(self) -> bool:
         return bool(self.google_client_id and self.google_client_secret)
+
+    def oauth_configured(self, provider: str) -> bool:
+        """카카오·네이버 키가 다 있는지. 카카오는 시크릿을 쓰지 않는 앱도 있어 ID만 있으면 된다."""
+        if provider == "kakao":
+            return bool(self.kakao_client_id)
+        if provider == "naver":
+            return bool(self.naver_client_id and self.naver_client_secret)
+        return False
 
     @property
     def cors_origin_list(self) -> list[str]:

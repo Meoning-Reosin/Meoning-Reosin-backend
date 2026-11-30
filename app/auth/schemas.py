@@ -1,18 +1,21 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 
 Language = Literal["ko", "en"]
 
 
+Provider = Literal["google", "kakao", "naver", "email"]
+
+
 class UserResponse(BaseModel):
     id: int
-    email: str
+    email: str | None = Field(description="카카오 가입자는 비어 있을 수 있음")
     nickname: str
     profile_image_url: str | None
     language: Language
-    provider: str
+    provider: Provider = Field(description="가입 경로")
     created_at: datetime
 
 
@@ -27,10 +30,10 @@ class ConsentsResponse(BaseModel):
 
 
 class GoogleCallbackResponse(BaseModel):
-    """프론트 주소가 설정되지 않았을 때(개발용) 콜백이 돌려주는 결과."""
+    """프론트 주소가 설정되지 않았을 때(개발용) 콜백이 돌려주는 결과. 카카오·네이버도 같은 모양."""
 
     status: Literal["logged_in", "signup_required"]
-    email: str
+    email: str | None
     name: str
     user: UserResponse | None = None
 
@@ -42,8 +45,32 @@ class SignupRequest(BaseModel):
     agree_location: bool = False
     agree_camera: bool = False
     agree_photo_training: bool = False
-    nickname: str | None = Field(None, min_length=2, max_length=20, description="비우면 Google 이름")
+    nickname: str | None = Field(None, min_length=2, max_length=20, description="비우면 소셜 계정 이름")
     language: Language = "ko"
+
+
+class EmailCodeRequest(BaseModel):
+    email: EmailStr
+
+
+class EmailSignupRequest(SignupRequest):
+    """이메일 가입 마치기: 받은 인증 코드 + 비밀번호 + 닉네임 + 약관 동의를 한 번에 보낸다."""
+
+    email: EmailStr
+    code: str = Field(min_length=6, max_length=6, description="메일로 받은 6자리 숫자")
+    password: str = Field(min_length=1, max_length=128, description="8~64자, 영문과 숫자 포함")
+    nickname: str = Field(min_length=2, max_length=20)
+
+
+class EmailLoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+    code: str = Field(min_length=6, max_length=6)
+    new_password: str = Field(min_length=1, max_length=128, description="8~64자, 영문과 숫자 포함")
 
 
 class UpdateMeRequest(BaseModel):

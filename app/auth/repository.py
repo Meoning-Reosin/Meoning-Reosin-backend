@@ -17,16 +17,21 @@ CONSENT_TYPES = ("terms", "privacy", "location", "camera", "photo_training")
 @dataclass
 class User:
     id: int  # 우리 서비스의 회원 번호
-    provider: str  # 가입 경로. 지금은 "google"만 (네이버·이메일은 확장안)
-    provider_user_id: str  # Google 계정 고유번호(sub). 이메일 대신 이 값으로 회원을 찾는다.
-    email: str
+    provider: str  # 가입 경로: "google" / "kakao" / "naver" / "email"
+    # 그 서비스의 사용자 고유번호 (Google sub, 카카오·네이버 id). 이메일 가입은 이메일(소문자).
+    # 소셜 로그인은 이메일 대신 이 값으로 회원을 찾는다 (이메일은 바뀌거나 없을 수 있어서).
+    provider_user_id: str
+    email: str | None  # 카카오는 비즈 앱이 아니면 이메일을 주지 않아 비어 있을 수 있다
     nickname: str  # 2~20자, 중복 허용
-    profile_image_url: str | None  # 처음엔 Google 프로필 사진
+    profile_image_url: str | None  # 처음엔 소셜 프로필 사진
     language: str  # "ko" 또는 "en"
     created_at: datetime
     consents: dict[str, bool] = field(default_factory=dict)  # CONSENT_TYPES별 동의 여부
     terms_version: str | None = None  # 동의한 약관 버전
     consents_updated_at: datetime | None = None
+    password_hash: str | None = None  # 이메일 가입만 (argon2id). 원래 비밀번호는 저장하지 않는다
+    # 카카오·네이버 리프레시 토큰: 탈퇴할 때 연결 끊기에 쓴다. DB로 옮길 때는 암호화해서 저장한다
+    oauth_refresh_token: str | None = None
 
 
 class UserRepository:
@@ -46,17 +51,27 @@ class UserRepository:
                 return user
         return None
 
+    def get_by_email(self, email: str) -> User | None:
+        """이메일이 같은 회원 (대소문자 무시). 가입 경로와 상관없이 찾는다."""
+        email = email.strip().lower()
+        for user in self._users.values():
+            if user.email and user.email.lower() == email:
+                return user
+        return None
+
     def create(
         self,
         *,
         provider: str,
         provider_user_id: str,
-        email: str,
+        email: str | None,
         nickname: str,
         profile_image_url: str | None,
         language: str,
         consents: dict[str, bool],
         terms_version: str,
+        password_hash: str | None = None,
+        oauth_refresh_token: str | None = None,
     ) -> User:
         with self._lock:
             existing = self.get_by_provider(provider, provider_user_id)
@@ -75,6 +90,8 @@ class UserRepository:
                 consents=consents,
                 terms_version=terms_version,
                 consents_updated_at=now,
+                password_hash=password_hash,
+                oauth_refresh_token=oauth_refresh_token,
             )
             self._users[user.id] = user
             self._next_id += 1
@@ -120,6 +137,12 @@ class UserRepository:
     def revoke_refresh_token(self, jti: str) -> None:
         with self._lock:
             self._refresh_tokens.pop(jti, None)
+
+    def revoke_all_refresh_tokens(self, user_id: int) -> None:
+        """비밀번호를 바꾸면 다른 기기의 로그인도 모두 끊는다."""
+        with self._lock:
+            for jti in [j for j, (uid, _) in self._refresh_tokens.items() if uid == user_id]:
+                del self._refresh_tokens[jti]
 
 
 _repository = UserRepository()

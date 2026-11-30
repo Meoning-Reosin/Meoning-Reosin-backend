@@ -33,7 +33,7 @@ _ERRORS = {
     ),
     "SIGNUP_TOKEN_INVALID": (
         status.HTTP_401_UNAUTHORIZED,
-        {"ko": "가입 시간이 지났습니다. Google 로그인부터 다시 해 주세요.", "en": "Sign-up expired. Please sign in with Google again."},
+        {"ko": "가입 시간이 지났습니다. 처음부터 다시 로그인해 주세요.", "en": "Sign-up expired. Please sign in again."},
     ),
     "TERMS_REQUIRED": (
         status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -56,5 +56,69 @@ _ERRORS = {
         {"ko": "jpeg, png, webp 사진만 올릴 수 있습니다.", "en": "Only JPEG, PNG and WebP photos are supported."},
     ),
 }
+
+# --- 카카오·네이버 로그인 ---
+_ERRORS.update(
+    {
+        "OAUTH_NOT_CONFIGURED": (
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            {"ko": "이 로그인 방법은 아직 설정되지 않았습니다.", "en": "This sign-in method is not configured yet."},
+        ),
+        "OAUTH_LOGIN_CANCELLED": (
+            status.HTTP_400_BAD_REQUEST,
+            {"ko": "로그인이 취소되었습니다.", "en": "Sign-in was cancelled."},
+        ),
+        "OAUTH_AUTH_FAILED": (
+            status.HTTP_502_BAD_GATEWAY,
+            {"ko": "계정 확인에 실패했습니다. 다시 시도해 주세요.", "en": "Could not verify your account. Please try again."},
+        ),
+        # detail에 provider(google/kakao/naver/email)가 함께 온다. 프론트가 "Google로 가입된 이메일이에요"처럼 보여 준다
+        "EMAIL_ALREADY_USED": (
+            status.HTTP_409_CONFLICT,
+            {
+                "ko": "이미 다른 방법으로 가입된 이메일입니다. 그 방법으로 로그인해 주세요.",
+                "en": "This email is already registered with another sign-in method. Please use that method.",
+            },
+        ),
+    }
+)
+
+# --- 이메일 가입·로그인 ---
+_ERRORS.update(
+    {
+        "EMAIL_CODE_INVALID": (
+            status.HTTP_400_BAD_REQUEST,
+            {
+                "ko": "인증 코드가 맞지 않거나 시간이 지났습니다. 코드를 다시 받아 주세요.",
+                "en": "The code is wrong or has expired. Please request a new one.",
+            },
+        ),
+        # detail에 retry_after(초)가 함께 온다
+        "EMAIL_CODE_TOO_SOON": (
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            {"ko": "코드를 너무 자주 요청했습니다. 잠시 후 다시 시도해 주세요.", "en": "Too many code requests. Please try again shortly."},
+        ),
+        "MAIL_SEND_FAILED": (
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            {"ko": "메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.", "en": "Could not send the email. Please try again shortly."},
+        ),
+        "WEAK_PASSWORD": (
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            {"ko": "비밀번호는 8~64자이고 영문과 숫자를 모두 넣어야 합니다.", "en": "Passwords must be 8–64 characters with letters and numbers."},
+        ),
+        "INVALID_CREDENTIALS": (
+            status.HTTP_401_UNAUTHORIZED,
+            {"ko": "이메일 또는 비밀번호가 맞지 않습니다.", "en": "The email or password is incorrect."},
+        ),
+        # detail에 retry_after(초)가 함께 온다
+        "LOGIN_LOCKED": (
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            {
+                "ko": "비밀번호를 여러 번 틀려 잠시 로그인할 수 없습니다. 10분 뒤에 다시 시도하거나 비밀번호를 재설정해 주세요.",
+                "en": "Too many failed attempts. Try again in 10 minutes or reset your password.",
+            },
+        ),
+    }
+)
 
 register_errors(_ERRORS)
