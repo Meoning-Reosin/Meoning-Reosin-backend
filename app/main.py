@@ -22,6 +22,8 @@ from app.bookmarks.router import router as bookmarks_router
 from app.chatbot.router import router as chatbot_router
 from app.core.config import get_settings
 from app.core.errors import AppError, app_error_handler
+from app.directions.router import places_router as directions_router
+from app.directions.router import routes_router
 from app.events.router import router as events_router
 from app.invites.router import itinerary_router as invite_itinerary_router
 from app.invites.router import router as invites_router
@@ -62,6 +64,8 @@ app.include_router(courses_router)  # 추천 코스
 app.include_router(events_router)  # 서울 행사 소식
 app.include_router(chatbot_router)  # 해치 챗봇
 app.include_router(recommendations_router)  # 다음 장소 추천, 연결 설명
+app.include_router(directions_router)  # 길 찾기 (현재 위치 → 장소)
+app.include_router(routes_router)  # 장소 여러 곳 걷는 길
 app.include_router(bookmarked_courses_router)  # 찜한 공개 코스 (/bookmarks/courses)
 app.include_router(bookmarks_router)  # 찜
 app.include_router(itineraries_router)  # 여행 일정
