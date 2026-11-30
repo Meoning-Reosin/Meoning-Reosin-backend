@@ -1,6 +1,6 @@
 """모든 테스트 공통 설정.
 
-바깥 공공 API(서울시, TourAPI, 오디, TMAP)는 테스트에서 절대 진짜로 부르지 않는다.
+바깥 공공 API(서울시, TourAPI, 오디, TMAP)와 Azure AI Vision·DB는 테스트에서 절대 진짜로 부르지 않는다.
 .env에 키를 넣어 두어도 테스트가 인터넷이나 호출 수에 영향을 받지 않게, 키가 빈 클라이언트를 끼운다.
 바깥 API를 시험하는 테스트(tests/external)는 가짜 HTTP 응답을 넣은 클라이언트를 따로 끼운다.
 """
@@ -14,6 +14,8 @@ from app.external.tmap import TmapApi
 from app.external.tour import TourApi
 from app.main import app
 from app.notifications.repository import NotificationRepository, get_notification_repository
+from app.places.repository import get_place_repository
+from app.recognitions.client import StubRecognizer, get_recognizer
 
 
 @pytest.fixture(autouse=True)
@@ -22,6 +24,8 @@ def _no_real_external_apis():
     app.dependency_overrides[deps.get_tour_api] = lambda: TourApi("")
     app.dependency_overrides[deps.get_odii_api] = lambda: OdiiApi("")
     app.dependency_overrides[deps.get_tmap_api] = lambda: TmapApi("")
+    # .env에 Azure 키·DATABASE_URL이 있어도 진짜 인식기(Azure·DB)를 부르지 않게 임시 인식기를 끼운다
+    app.dependency_overrides[get_recognizer] = lambda: StubRecognizer(get_place_repository())
     notifications = NotificationRepository()  # 테스트마다 빈 알림함
     app.dependency_overrides[get_notification_repository] = lambda: notifications
     yield
