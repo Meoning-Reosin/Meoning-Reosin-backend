@@ -16,6 +16,7 @@ from app.main import app
 from app.notifications.repository import NotificationRepository, get_notification_repository
 from app.places.repository import get_place_repository
 from app.recognitions.client import StubRecognizer, get_recognizer
+from app.recommendations.scorer import CategoryAxisScorer, get_axis_scorer
 
 
 @pytest.fixture(autouse=True)
@@ -26,6 +27,8 @@ def _no_real_external_apis():
     app.dependency_overrides[deps.get_tmap_api] = lambda: TmapApi("")
     # .env에 Azure 키·DATABASE_URL이 있어도 진짜 인식기(Azure·DB)를 부르지 않게 임시 인식기를 끼운다
     app.dependency_overrides[get_recognizer] = lambda: StubRecognizer(get_place_repository())
+    # 추천도 같다: DATABASE_URL이 있어도 장소 축 벡터(DB)를 읽지 않게 카테고리 점수를 끼운다
+    app.dependency_overrides[get_axis_scorer] = lambda: CategoryAxisScorer(get_place_repository())
     notifications = NotificationRepository()  # 테스트마다 빈 알림함
     app.dependency_overrides[get_notification_repository] = lambda: notifications
     yield

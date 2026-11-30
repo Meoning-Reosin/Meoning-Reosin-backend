@@ -112,6 +112,7 @@ python -m pytest
 | `.env`를 고쳤는데 그대로 | `.env`는 서버를 켤 때만 읽습니다. 서버를 다시 켭니다 |
 | 서버를 다시 켤 때마다 로그인이 풀림 | `.env`의 `JWT_SECRET`이 비어 있습니다. 4번 명령으로 만들어 채웁니다 |
 | 사진 인식이 503 "지금은 사진 인식을 할 수 없어요" | Azure 키나 DB 주소가 틀렸거나 DB 방화벽에 내 IP가 없습니다. 로컬에서는 `RECOGNITION_ENGINE=stub`으로 임시 인식기를 쓸 수 있습니다 |
+| 다음 장소 추천의 시대·건물·종교 칩이 예전(카테고리) 순서 그대로 | `DATABASE_URL`이 없거나, DB에 AI 축 벡터(`place_axis_tags`)가 아직 없습니다(AI 레포 `embed_tags.py`를 돌렸는지). 서버 로그에 "장소 축 벡터 없음 … 카테고리로 대신"이 찍힙니다 |
 | 사진을 찍어도 늘 "인식 실패, 후보 없음" | 위치 300m 안에 우리 장소가 없거나, DB에 참조 사진 벡터가 없습니다(AI 레포 `build_index.py`를 돌렸는지). 서버 로그에 "참조 벡터 없음"이 찍힙니다 |
 | `pip install` 뒤에도 `No module named 'sqlalchemy'` | `requirements.txt`가 바뀌었습니다. 가상환경을 켠 채로 `python -m pip install -r requirements.txt`를 다시 합니다 |
 | 이메일 가입 인증 코드 메일이 안 옴 | 로컬은 `MAIL_MODE=console`이라 메일을 보내지 않습니다. 서버를 켠 터미널에 `[MAIL_MODE=console] signup 인증 코드 → ... : 123456`이 찍힙니다 |

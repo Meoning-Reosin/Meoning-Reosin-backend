@@ -9,3 +9,9 @@ import os
 
 RADIUS_M = int(os.getenv("RECOMMEND_RADIUS_M", "1000"))
 MIN_RESULTS = int(os.getenv("RECOMMEND_MIN_RESULTS", "3"))
+
+# 어떤 점수 계산기를 쓸지: auto(DATABASE_URL이 있으면 vector, 없으면 category) / vector / category
+SCORER = os.getenv("RECOMMEND_SCORER", "auto")
+
+# 장소 축 벡터를 만든 임베딩 모델 (AI 레포 embed_tags.py의 EMBED_MODEL_VERSION과 같아야 비교할 수 있다)
+EMBED_MODEL_VERSION = os.getenv("EMBED_MODEL_VERSION", "text-embedding-3-small")
