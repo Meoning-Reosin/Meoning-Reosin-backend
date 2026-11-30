@@ -32,7 +32,7 @@ STATE_COOKIE = "wcc_oauth_state"
 # 쿠키를 보낼 주소 범위. refresh·signup은 인증 API에만 보내 노출을 줄인다.
 ACCESS_COOKIE_PATH = "/"
 AUTH_COOKIE_PATH = "/api/v1/auth"
-STATE_COOKIE_PATH = "/api/v1/auth/oauth/google"
+STATE_COOKIE_PATH = "/api/v1/auth/oauth"  # Google·카카오·네이버 콜백 모두
 
 _fallback_secret: str | None = None
 

@@ -64,6 +64,9 @@ JWT_SECRET=위 명령으로 나온 글자
 | `FRONTEND_SIGNUP_URL` | `http://127.0.0.1:5173/signup` | 처음 로그인한 사람이 갈 가입 동의 화면 |
 | `CORS_ORIGINS` | 비어 있음 | 프론트 개발 서버가 대신 전달해서 필요 없음 |
 | `COOKIE_SECURE` | `false` | HTTPS로 배포할 때만 `true` |
+| `KAKAO_CLIENT_ID`, `KAKAO_CLIENT_SECRET` | 받은 그대로 | 카카오 로그인. 팀 전체가 같은 값 |
+| `NAVER_CLIENT_ID`, `NAVER_CLIENT_SECRET` | 받은 그대로 | 네이버 로그인. 개발 중이라 강현이 "멤버관리"에 등록한 네이버 아이디만 로그인됨 |
+| `MAIL_MODE` | `console` | 이메일 가입·비밀번호 재설정 코드를 메일 대신 **서버 터미널에 찍습니다**. 로컬에서는 바꾸지 않습니다 |
 | `AZURE_VISION_ENDPOINT`, `AZURE_VISION_KEY`, `DATABASE_URL` | 비어 있어도 됨 | 셋 다 채우면 사진 인식이 진짜 인식기(Azure AI Vision + DB의 참조 사진 벡터)로 바뀝니다. 하나라도 비면 임시 인식기(늘 환구단으로 성공)를 씁니다 |
 
 `.env`를 아직 못 받았다면 `cp .env.example .env`로 빈 파일을 만들어도 서버는 켜집니다. 이때는 Google 로그인만 안 되고 나머지 API는 쓸 수 있습니다. Google 로그인은 Google 콘솔에 테스트 사용자로 등록된 계정만 됩니다.
@@ -111,4 +114,7 @@ python -m pytest
 | 사진 인식이 503 "지금은 사진 인식을 할 수 없어요" | Azure 키나 DB 주소가 틀렸거나 DB 방화벽에 내 IP가 없습니다. 로컬에서는 `RECOGNITION_ENGINE=stub`으로 임시 인식기를 쓸 수 있습니다 |
 | 사진을 찍어도 늘 "인식 실패, 후보 없음" | 위치 300m 안에 우리 장소가 없거나, DB에 참조 사진 벡터가 없습니다(AI 레포 `build_index.py`를 돌렸는지). 서버 로그에 "참조 벡터 없음"이 찍힙니다 |
 | `pip install` 뒤에도 `No module named 'sqlalchemy'` | `requirements.txt`가 바뀌었습니다. 가상환경을 켠 채로 `python -m pip install -r requirements.txt`를 다시 합니다 |
+| 이메일 가입 인증 코드 메일이 안 옴 | 로컬은 `MAIL_MODE=console`이라 메일을 보내지 않습니다. 서버를 켠 터미널에 `[MAIL_MODE=console] signup 인증 코드 → ... : 123456`이 찍힙니다 |
+| 카카오 로그인에서 KOE006 | 카카오 콘솔의 **REST API 키 아래** 리다이렉트 URI에 `http://127.0.0.1:8000/api/v1/auth/oauth/kakao/callback`이 있는지 확인합니다 |
+| 네이버 로그인에서 "권한이 없습니다" | 네이버 앱이 개발 중이라 멤버관리에 등록된 아이디만 됩니다. 강현에게 내 네이버 아이디 등록을 요청합니다 |
 | 받은 `.env`가 적용되지 않음 | 파일 이름이 정확히 `.env`인지(앞에 점, 뒤에 `.txt` 없이), `backend` 폴더 바로 아래에 있는지 확인합니다 |

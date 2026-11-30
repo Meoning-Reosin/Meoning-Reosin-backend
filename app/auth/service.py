@@ -1,7 +1,11 @@
 """회원 기능의 업무 규칙 (service 층).
 
-여기서 하는 일: 로그인 시작 값(state, nonce) 만들기, Google 결과 확인, 가입 조건 확인,
-닉네임 정하기, 토큰 발급·교체·폐기, 내 정보·동의 바꾸기, 탈퇴.
+여기서 하는 일: 로그인 시작 값(state, nonce) 만들기, Google·카카오·네이버 결과 확인, 가입 조건 확인,
+닉네임 정하기, 토큰 발급·교체·폐기, 내 정보·동의 바꾸기, 탈퇴(카카오·네이버 연결 끊기 포함).
+이메일 가입·로그인은 email_service.py.
+
+같은 이메일이 이미 다른 방법으로 가입돼 있으면 새 가입을 막고 그 방법을 알려 준다 (EMAIL_ALREADY_USED).
+한 사람이 계정 두 개를 갖지 않게 하려는 것. 이메일이 없는 카카오 계정은 비교하지 않는다.
 
 이 층의 규칙:
 - 쿠키, 리디렉션 같은 HTTP 일은 모른다. 토큰 "값"만 만들어 돌려주고, 쿠키에 담는 일은 router가 한다.
@@ -9,18 +13,22 @@
 - 문제가 생기면 AppError(code)를 던진다.
 """
 
+import logging
 import secrets
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 
 from app.auth import errors as _errors  # noqa: F401  오류 코드 등록
-from app.auth.google import GoogleAuthError, GoogleEmailNotVerified, GoogleOAuthClient, GoogleProfile
+from app.auth.google import GoogleAuthError, GoogleEmailNotVerified, GoogleOAuthClient
 from app.auth.repository import CONSENT_TYPES, User, UserRepository
 from app.auth.schemas import ConsentsResponse, SignupRequest, UserResponse
 from app.core.config import Settings
 from app.core.errors import AppError
+from app.auth.social import SocialAuthError, SocialClients, SocialOAuthClient
 from app.core.security import TokenError, create_token, decode_token
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -31,9 +39,11 @@ class LoginTokens:
 
 @dataclass
 class CallbackResult:
-    """Google 콜백 결과. user가 있으면 기존 회원(바로 로그인), 없으면 신규(가입 필요)."""
+    """소셜 로그인 콜백 결과. user가 있으면 기존 회원(바로 로그인), 없으면 신규(가입 필요)."""
 
-    profile: GoogleProfile
+    provider: str
+    email: str | None
+    name: str
     user: User | None
     tokens: LoginTokens | None  # 기존 회원일 때만
     signup_token: str | None  # 신규 회원일 때만
@@ -80,6 +90,9 @@ class AuthService:
             saved = decode_token(self.settings, state_cookie, "oauth_state")
         except TokenError:
             raise AppError("INVALID_STATE")
+        # 카카오·네이버 로그인을 시작하며 받은 state 쿠키(nonce 없음)는 여기서 쓸 수 없다
+        if saved.get("sub") != "google" or "nonce" not in saved:
+            raise AppError("INVALID_STATE")
         if not code or not state or not secrets.compare_digest(state, saved["state"]):
             raise AppError("INVALID_STATE")
 
@@ -92,46 +105,99 @@ class AuthService:
         except GoogleAuthError:
             raise AppError("GOOGLE_AUTH_FAILED")
 
-        # 3) Google 계정 고유번호(sub)로 가입한 적이 있는지 찾는다. 이메일은 바뀔 수 있어서 쓰지 않는다.
-        user = self.repo.get_by_provider("google", profile.sub)
-        if user:
-            return CallbackResult(profile=profile, user=user, tokens=self.issue_tokens(user), signup_token=None)
+        # 3) 회원 찾기 또는 가입 토큰 만들기 (카카오·네이버와 같은 방법)
+        return self._after_identity("google", profile.sub, profile.email, profile.name, profile.picture, None)
 
-        # 4) 신규 회원: 10분짜리 가입 토큰(Google 이메일·이름 포함)을 만든다.
-        #    아직 회원이 아니므로 다른 API는 쓸 수 없고, 가입 마치기(signup)에만 쓴다.
+    # ------------------------------------------------------------------ 카카오·네이버 로그인
+    def start_social_login(self, client: SocialOAuthClient) -> tuple[str, str]:
+        """(로그인 화면 주소, state 쿠키에 담을 서명된 토큰). state에 공급자 이름도 넣어 다른 콜백에 못 쓰게 한다."""
+        if not self.settings.oauth_configured(client.provider):
+            raise AppError("OAUTH_NOT_CONFIGURED")
+        state = secrets.token_urlsafe(32)
+        state_token, _ = create_token(
+            self.settings, "oauth_state", client.provider, timedelta(minutes=10), extra={"state": state}
+        )
+        return client.build_authorization_url(state), state_token
+
+    async def finish_social_login(
+        self, client: SocialOAuthClient, *, code: str | None, state: str | None, state_cookie: str | None
+    ) -> CallbackResult:
+        """카카오·네이버 콜백: state 확인 → 코드 교환 → 사용자 정보 → 회원 찾기."""
+        try:
+            saved = decode_token(self.settings, state_cookie, "oauth_state")
+        except TokenError:
+            raise AppError("INVALID_STATE")
+        if saved.get("sub") != client.provider or not code or not state:
+            raise AppError("INVALID_STATE")
+        if not secrets.compare_digest(state, saved["state"]):
+            raise AppError("INVALID_STATE")
+        try:
+            tokens = await client.exchange_code(code, state)
+            profile = await client.fetch_profile(tokens)
+        except SocialAuthError as exc:
+            logger.warning("%s 로그인 실패: %s", client.provider, exc)
+            raise AppError("OAUTH_AUTH_FAILED")
+        return self._after_identity(
+            profile.provider, profile.id, profile.email, profile.name, profile.picture, profile.refresh_token
+        )
+
+    def _after_identity(
+        self,
+        provider: str,
+        provider_user_id: str,
+        email: str | None,
+        name: str,
+        picture: str | None,
+        oauth_refresh: str | None,
+    ) -> CallbackResult:
+        """그 서비스의 고유번호로 가입한 적이 있으면 로그인, 없으면 10분짜리 가입 토큰. 이메일은 바뀔 수 있어 쓰지 않는다."""
+        user = self.repo.get_by_provider(provider, provider_user_id)
+        if user:
+            if oauth_refresh:  # 새 리프레시 토큰을 받았으면 바꿔 둔다 (탈퇴 때 연결 끊기용)
+                user = self.repo.update(user.id, oauth_refresh_token=oauth_refresh) or user
+            return CallbackResult(provider, email, name, user, self.issue_tokens(user), None)
+
+        self.ensure_email_free(email)
+        # 아직 회원이 아니므로 다른 API는 쓸 수 없고, 가입 마치기(signup)에만 쓴다.
         signup_token, _ = create_token(
             self.settings,
             "signup",
-            profile.sub,
+            provider_user_id,
             timedelta(minutes=self.settings.signup_token_minutes),
-            extra={"email": profile.email, "name": profile.name, "picture": profile.picture},
+            extra={"provider": provider, "email": email, "name": name, "picture": picture, "oauth_refresh": oauth_refresh},
         )
-        return CallbackResult(profile=profile, user=None, tokens=None, signup_token=signup_token)
+        return CallbackResult(provider, email, name, None, None, signup_token)
+
+    def ensure_email_free(self, email: str | None) -> None:
+        if not email:
+            return
+        other = self.repo.get_by_email(email)
+        if other:
+            raise AppError("EMAIL_ALREADY_USED", provider=other.provider)
 
     def signup(self, body: SignupRequest, signup_cookie: str | None) -> tuple[User, LoginTokens]:
-        """약관 동의 후 가입을 마친다 (API 6)."""
+        """소셜 로그인 후 약관 동의로 가입을 마친다 (API 6). Google·카카오·네이버 공통."""
         try:
             claims = decode_token(self.settings, signup_cookie, "signup")
         except TokenError:
             raise AppError("SIGNUP_TOKEN_INVALID")
         if not (body.agree_terms and body.agree_privacy):
             raise AppError("TERMS_REQUIRED")
+        provider = claims.get("provider", "google")
+        existing = self.repo.get_by_provider(provider, claims["sub"])
+        if existing is None:
+            self.ensure_email_free(claims.get("email"))  # 가입 토큰을 받은 뒤 10분 사이에 누가 가입했을 수도 있음
 
         user = self.repo.create(
-            provider="google",
+            provider=provider,
             provider_user_id=claims["sub"],
-            email=claims["email"],
+            email=claims.get("email"),
             nickname=_choose_nickname(body.nickname, claims),
             profile_image_url=claims.get("picture"),
             language=body.language,
-            consents={
-                "terms": True,
-                "privacy": True,
-                "location": body.agree_location,
-                "camera": body.agree_camera,
-                "photo_training": body.agree_photo_training,
-            },
+            consents=consents_from(body),
             terms_version=body.terms_version,
+            oauth_refresh_token=claims.get("oauth_refresh"),
         )
         return user, self.issue_tokens(user)
 
@@ -181,6 +247,15 @@ class AuthService:
             return user
         return self.repo.update_consents(user.id, changes) or user
 
+    async def unlink_social(self, user: User, clients: SocialClients) -> None:
+        """카카오·네이버 연결 끊기 (탈퇴 직전). 실패해도 탈퇴는 계속한다 (토큰 만료, 사용자가 먼저 끊음 등)."""
+        if user.provider not in ("kakao", "naver") or not user.oauth_refresh_token:
+            return
+        try:
+            await clients.get(user.provider).unlink(user.oauth_refresh_token)
+        except (SocialAuthError, KeyError) as exc:
+            logger.warning("%s 연결 끊기 실패 (탈퇴는 계속): %s", user.provider, exc)
+
     def delete_account(self, user: User) -> None:
         """회원 탈퇴 (API 40). 다른 기능의 데이터(찜 등)를 먼저 지우고, 회원 정보와 토큰을 지운다.
 
@@ -191,8 +266,18 @@ class AuthService:
         self.repo.delete(user.id)
 
 
+def consents_from(body: SignupRequest) -> dict[str, bool]:
+    return {
+        "terms": True,
+        "privacy": True,
+        "location": body.agree_location,
+        "camera": body.agree_camera,
+        "photo_training": body.agree_photo_training,
+    }
+
+
 def _choose_nickname(requested: str | None, claims: dict) -> str:
-    """닉네임: 보낸 값 → 없으면 Google 이름(최대 20자) → 그것도 2자 미만이면 이메일 앞부분 (Q-35)."""
+    """닉네임: 보낸 값 → 없으면 소셜 이름(최대 20자) → 그것도 2자 미만이면 이메일 앞부분 → 그것도 없으면 "user" (Q-35)."""
     nickname = requested or (claims.get("name") or "")[:20]
     if len(nickname) < 2:
         nickname = (claims.get("email") or "user").split("@")[0][:20].ljust(2, "_")
