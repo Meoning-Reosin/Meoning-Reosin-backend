@@ -3,6 +3,7 @@
 추천 흐름 (AI 파트 결정 11/29):
 1. 지금 장소에서 반경(RADIUS_M) 안의 장소만 후보로 남긴다. 지금 장소는 뺀다.
 2. 남은 시간(remaining_minutes)을 보내면 도보 + 관람 시간이 그 안에 드는 곳만 남긴다.
+   시대·건물·종교 칩이면 그 축으로 추천할 수 없는 곳(scorer.has_axis = False, 태그가 빈 축)도 뺀다.
 3. 누른 칩에 따라 정렬한다.
    - 칩 없음(전체): 겹치는 카테고리 비율 70% + 가까움 30%
    - 시대·건물·종교 칩: 축 점수 × 연결 유사도 (scorer.py)
@@ -78,6 +79,8 @@ class RecommendationService:
         candidates = []
         for p in self.repo.list_places():
             if p.id == base.id:
+                continue
+            if axis is not None and not self.scorer.has_axis(p, axis):  # 그 축 태그가 없는 곳 (0점으로 보여 주지 않음)
                 continue
             from_origin = distance_m(origin[0], origin[1], p.lat, p.lng)
             if remaining_minutes is not None and walk_minutes(from_origin) + p.expected_visit_minutes > remaining_minutes:
