@@ -61,6 +61,7 @@ def test_directions_uses_tmap():
     assert (body["source"], body["distance_m"], body["walk_minutes"], body["mode"]) == ("tmap", 850, 11, "walk")
     assert body["path"][0] == [37.5658, 126.975]
     assert body["map_links"]["kakao"].startswith("https://map.kakao.com/link/to/")
+    assert body["map_links"]["naver"].startswith("https://map.naver.com/p/search/")
     sent = json.loads(calls[0].content)
     assert calls[0].headers["appKey"] == "test-tmap-key"
     assert (sent["startY"], sent["startX"], sent["reqCoordType"]) == ("37.5658", "126.975", "WGS84GEO")

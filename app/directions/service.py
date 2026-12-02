@@ -54,6 +54,7 @@ class DirectionsService:
             mode="walk",
             **walk,
             map_links=schemas.MapLinks(
+                naver=f"https://map.naver.com/p/search/{quote(place.name['ko'])}",
                 kakao=f"https://map.kakao.com/link/to/{quote(place.name['ko'])},{place.lat},{place.lng}",
                 google=f"https://www.google.com/maps/dir/?api=1&destination={place.lat},{place.lng}&travelmode=walking"
                 + f"&destination_name={quote(name)}",
