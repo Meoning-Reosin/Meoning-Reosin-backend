@@ -16,7 +16,15 @@ depends_on = None
 
 
 UPGRADE_STATEMENTS = [
-    "CREATE EXTENSION IF NOT EXISTS vector",
+    """
+    DO $$
+    BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector') THEN
+            CREATE EXTENSION vector;
+        END IF;
+    END
+    $$
+    """,
     """
     CREATE TABLE axes (
         axis_id integer PRIMARY KEY,
