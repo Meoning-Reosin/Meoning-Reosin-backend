@@ -13,6 +13,13 @@ _ERRORS = {
         status.HTTP_404_NOT_FOUND,
         {"ko": "없는 카테고리입니다.", "en": "Category not found."},
     ),
+    "INVALID_CHIP": (
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        {
+            "ko": "칩은 chip_axis(era·building·religion·region)와 chip_tag를 함께 보내 주세요.",
+            "en": "Send chip_axis (era, building, religion or region) together with chip_tag.",
+        },
+    ),
 }
 
 register_errors(_ERRORS)
