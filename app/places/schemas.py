@@ -32,6 +32,8 @@ class PlaceCard(BaseModel):
     distance_m: int | None  # 위치를 안 보내면 null
     walk_minutes: int | None
     bookmark_count: int
+    recent_bookmark_count: int  # 최근 7일 동안 받은 찜 수 (관광지 탭 '지금 인기')
+    saved_course_count: int  # 이 장소를 담은 일정 수 (관광지 탭 '코스 저장 수 많은')
     is_bookmarked: bool  # 비회원이면 false
     expected_visit_minutes: int
     categories: list[CategoryBrief]
@@ -43,6 +45,7 @@ class PlaceListResponse(BaseModel):
     page: int
     size: int
     total: int
+    ranking_updated_at: datetime  # 찜 수·인기 집계를 한 시각 (요청할 때마다 바로 센다)
 
 
 # --- 12. 장소 상세 ---

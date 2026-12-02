@@ -117,6 +117,21 @@ def test_delete_and_delete_owned_by(stores):
     assert repo.get(keep.id) is not None
 
 
+def test_count_itineraries_by_place(stores):
+    users, repo = stores
+    me, other = make_user(users), make_user(users, "g-2")
+    first = repo.create(me.id, "정동 산책", None)
+    second = repo.create(other.id, "종로 산책", None)
+    repo.create(me.id, "빈 일정", None)
+    for place_id in (1, 3, 1):  # 한 일정에 두 번 담아도 1로 센다
+        repo.add_item(first.id, place_id, None)
+    repo.add_item(second.id, 1, None)
+
+    assert repo.count_itineraries_by_place() == {1: 2, 3: 1}
+    repo.delete(second.id)
+    assert repo.count_itineraries_by_place() == {1: 1, 3: 1}
+
+
 # ---------------------------------------------------------------- DB에서만 확인할 것
 
 

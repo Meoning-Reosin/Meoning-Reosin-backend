@@ -6,8 +6,11 @@
 """
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel
+
+RankingPeriod = Literal["daily", "weekly", "monthly"]  # 홈 '인기 여행 코스 TOP 10'의 일간·주간·월간
 
 
 class Author(BaseModel):
@@ -27,6 +30,7 @@ class PublicCourseCard(BaseModel):
     place_names: list[str]  # 앞의 장소 이름 몇 개 (카드 미리보기)
     total_minutes: int  # 관람 + 도보 (어림값)
     bookmark_count: int
+    period_bookmark_count: int | None  # period를 보냈을 때만: 그 기간 동안 받은 찜 수. 안 보내면 null
     is_bookmarked: bool  # 비회원이면 false
     is_mine: bool  # 내가 공개한 코스인지
     published_at: datetime
@@ -37,6 +41,7 @@ class PublicCourseListResponse(BaseModel):
     page: int
     size: int
     total: int
+    ranking_period: RankingPeriod | None  # 이 기간의 찜 수로 정렬했는지. period를 안 보냈으면 null (전체 찜 순)
 
 
 class CoursePlace(BaseModel):

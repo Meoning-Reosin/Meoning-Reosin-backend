@@ -4,12 +4,15 @@
 - Q-39: 공개 코스는 따로 복사해 두지 않고 여행 일정에 '공개' 표시만 한다.
         그래서 만든 사람이 일정을 고치면 공개 코스도 바로 바뀐다. 따라 걷기는 내 일정으로 복사한다.
 - Q-40: 목록은 찜 수가 많은 순, 같으면 최근에 공개한 순.
+- 홈 '인기 여행 코스 TOP 10': period(daily/weekly/monthly)를 보내면 최근 1·7·30일 동안 받은 찜 수가 많은 순.
+  같으면 전체 찜 수, 그다음 최근에 공개한 순. 기간은 지금 시각에서 거꾸로 센다 (한국 날짜 0시 기준이 아님).
 - 공개·비공개는 만든 사람만 (Q-36). 장소가 하나도 없으면 공개할 수 없다.
 - 비공개로 바꾸면 목록·상세에서 사라진다(404). 찜 기록은 남겨 두고, 다시 공개하면 찜 수도 돌아온다.
 - 탈퇴하면 그 사람의 일정(=공개 코스)과 그 사람이 한 찜이 지워진다 (Q-33).
 """
 
-from datetime import UTC, datetime
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 
 from app.auth.repository import UserRepository
 from app.core.errors import AppError
@@ -22,6 +25,11 @@ from app.public_courses import schemas
 from app.public_courses.repository import CourseBookmarkRepository
 
 PREVIEW_PLACE_NAMES = 3  # 카드에 보여 줄 장소 이름 수
+PERIOD_DAYS = {"daily": 1, "weekly": 7, "monthly": 30}  # 기간별 인기 순위에서 거꾸로 셀 날 수
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
 
 
 class PublicCourseService:
@@ -31,7 +39,9 @@ class PublicCourseService:
         bookmarks: CourseBookmarkRepository,
         places: PlaceRepository,
         users: UserRepository,
+        clock: Callable[[], datetime] = _now,  # 테스트에서 "지금"을 정해 넣을 수 있게
     ) -> None:
+        self.clock = clock
         self.itineraries = itineraries
         self.bookmarks = bookmarks
         self.places = places
@@ -52,12 +62,20 @@ class PublicCourseService:
             self.itineraries.update(itinerary.id, is_public=False)
 
     # ------------------------------------------------------------------ 53. 목록 / 54. 상세
-    def list_courses(self, user_id: int | None, *, lang: str, page: int, size: int) -> schemas.PublicCourseListResponse:
+    def list_courses(
+        self, user_id: int | None, *, lang: str, page: int, size: int, period: str | None = None
+    ) -> schemas.PublicCourseListResponse:
         courses = [c for c in self.itineraries.list_public() if self._place_ids(c)]
-        courses.sort(key=lambda c: (-self.bookmarks.count(c.id), -c.published_at.timestamp(), -c.id))
-        cards = [self._card(c, user_id, lang) for c in courses]
+        totals = {c.id: self.bookmarks.count(c.id) for c in courses}
+        recent = self.bookmarks.counts_since(self.clock() - timedelta(days=PERIOD_DAYS[period])) if period else {}
+        courses.sort(
+            key=lambda c: (-recent.get(c.id, 0), -totals[c.id], -c.published_at.timestamp(), -c.id)
+        )
+        cards = [self._card(c, user_id, lang, recent.get(c.id, 0) if period else None) for c in courses]
         start = (page - 1) * size
-        return schemas.PublicCourseListResponse(items=cards[start : start + size], page=page, size=size, total=len(cards))
+        return schemas.PublicCourseListResponse(
+            items=cards[start : start + size], page=page, size=size, total=len(cards), ranking_period=period
+        )
 
     def get_course(self, user_id: int | None, course_id: int, *, lang: str) -> schemas.PublicCourseDetail:
         return self._detail(self._get_public(course_id), user_id, lang)
@@ -80,7 +98,9 @@ class PublicCourseService:
         ]
         cards = [self._card(c, user_id, lang) for c in courses]
         start = (page - 1) * size
-        return schemas.PublicCourseListResponse(items=cards[start : start + size], page=page, size=size, total=len(cards))
+        return schemas.PublicCourseListResponse(
+            items=cards[start : start + size], page=page, size=size, total=len(cards), ranking_period=None
+        )
 
     # ------------------------------------------------------------------ 58. 따라 걷기
     def copy(self, user_id: int, course_id: int) -> schemas.CopyResponse:
@@ -149,7 +169,9 @@ class PublicCourseService:
             previous = place
         return stops, total_visit, total_walk, total_distance
 
-    def _card(self, course: Itinerary, user_id: int | None, lang: str) -> schemas.PublicCourseCard:
+    def _card(
+        self, course: Itinerary, user_id: int | None, lang: str, period_count: int | None = None
+    ) -> schemas.PublicCourseCard:
         stops, visit, walk, _ = self._route(course, lang)
         return schemas.PublicCourseCard(
             course_id=course.id,
@@ -160,6 +182,7 @@ class PublicCourseService:
             place_names=[s.name for s in stops[:PREVIEW_PLACE_NAMES]],
             total_minutes=visit + walk,
             bookmark_count=self.bookmarks.count(course.id),
+            period_bookmark_count=period_count,
             is_bookmarked=user_id is not None and self.bookmarks.is_bookmarked(user_id, course.id),
             is_mine=user_id == course.owner_id,
             published_at=course.published_at,

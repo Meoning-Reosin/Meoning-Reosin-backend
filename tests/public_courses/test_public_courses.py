@@ -244,3 +244,69 @@ def test_account_deletion_removes_courses_and_course_bookmarks(env):
     guest = TestClient(app)
     assert ids(guest.get(PUB)) == [bob_course]
     assert guest.get(f"{PUB}/{bob_course}").json()["bookmark_count"] == 0
+
+
+# ---------------------------------------------------------------- 53. 기간별 인기 순위 (홈 TOP 10)
+
+
+def _backdate(env, user_id: int, course_id: int, days: float):
+    """공개 코스 찜 시각을 과거로 돌린다."""
+    env.course_bookmarks._items[(user_id, course_id)] -= timedelta(days=days)
+
+
+def test_period_ranking(env):
+    alice, bob, carol = client_for(env), client_for(env, "bob"), client_for(env, "carol")
+    old_hit = new_itinerary(alice, "옛날 인기")  # 찜 3개, 모두 열흘 전
+    weekly = new_itinerary(alice, "이번 주")  # 찜 2개, 사흘 전
+    today = new_itinerary(alice, "오늘")  # 찜 1개, 방금
+    for course_id in (old_hit, weekly, today):
+        assert publish(alice, course_id).status_code == 200
+    for who in (alice, bob, carol):
+        who.put(f"{PUB}/{old_hit}/bookmark")
+        _backdate(env, who.user_id, old_hit, 10)
+    for who in (bob, carol):
+        who.put(f"{PUB}/{weekly}/bookmark")
+        _backdate(env, who.user_id, weekly, 3)
+    bob.put(f"{PUB}/{today}/bookmark")
+
+    plain = alice.get(PUB).json()
+    assert ids_of(plain) == [old_hit, weekly, today]  # 기간 없이: 전체 찜 순 (그대로)
+    assert plain["ranking_period"] is None
+    assert {c["period_bookmark_count"] for c in plain["items"]} == {None}
+
+    daily = alice.get(PUB, params={"period": "daily"}).json()
+    assert daily["ranking_period"] == "daily"
+    assert [(c["course_id"], c["period_bookmark_count"]) for c in daily["items"]] == [
+        (today, 1), (old_hit, 0), (weekly, 0)]  # 같은 0이면 전체 찜 순
+    assert daily["items"][1]["bookmark_count"] == 3  # 전체 찜 수는 그대로 따로
+
+    weekly_r = alice.get(PUB, params={"period": "weekly"}).json()
+    assert [(c["course_id"], c["period_bookmark_count"]) for c in weekly_r["items"]] == [
+        (weekly, 2), (today, 1), (old_hit, 0)]
+
+    monthly = alice.get(PUB, params={"period": "monthly"}).json()
+    assert [(c["course_id"], c["period_bookmark_count"]) for c in monthly["items"]] == [
+        (old_hit, 3), (weekly, 2), (today, 1)]
+
+    assert alice.get(PUB, params={"period": "yearly"}).status_code == 422
+
+
+def ids_of(body) -> list[int]:
+    return [c["course_id"] for c in body["items"]]
+
+
+def test_period_ranking_paging_and_bookmarked_list(env):
+    alice, bob = client_for(env), client_for(env, "bob")
+    courses = [new_itinerary(alice, f"코스 {n}") for n in range(3)]
+    for course_id in courses:
+        publish(alice, course_id)
+    bob.put(f"{PUB}/{courses[2]}/bookmark")
+
+    page1 = alice.get(PUB, params={"period": "weekly", "size": 2}).json()
+    page2 = alice.get(PUB, params={"period": "weekly", "size": 2, "page": 2}).json()
+    assert ids_of(page1)[0] == courses[2] and page1["total"] == 3
+    assert len(ids_of(page1) + ids_of(page2)) == 3
+
+    mine = bob.get("/api/v1/bookmarks/courses").json()  # 57. 찜한 공개 코스: 기간 값 없음
+    assert mine["ranking_period"] is None
+    assert mine["items"][0]["period_bookmark_count"] is None

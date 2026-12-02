@@ -89,6 +89,14 @@ class ItineraryRepository:
         """전체 공개된 일정 (공개 코스). 정렬은 service가 한다."""
         return [i for i in self._itineraries.values() if i.is_public]
 
+    def count_itineraries_by_place(self) -> dict[int, int]:
+        """장소마다 그 장소를 담은 일정 수 (한 일정에 두 번 담아도 1). 공개 여부와 상관없이 센다 (인기 순위용)."""
+        counts: dict[int, int] = {}
+        for itinerary in list(self._itineraries.values()):
+            for place_id in {item.place_id for item in itinerary.items}:
+                counts[place_id] = counts.get(place_id, 0) + 1
+        return counts
+
     def update(self, itinerary_id: int, **changes) -> Itinerary:
         with self._lock:
             itinerary = self._itineraries[itinerary_id]
@@ -237,6 +245,13 @@ class PostgresItineraryRepository:
     def list_public(self) -> list[Itinerary]:
         with self.engine.connect() as conn:
             return self._load_many(conn, "is_public", {})
+
+    def count_itineraries_by_place(self) -> dict[int, int]:
+        with self.engine.connect() as conn:
+            rows = conn.execute(
+                text("SELECT place_id, count(DISTINCT itinerary_id) FROM itinerary_items GROUP BY place_id")
+            )
+            return {key: count for key, count in rows}
 
     # --- 일정 쓰기 ---
     def create(self, owner_id: int, title: str, travel_date: date | None) -> Itinerary:

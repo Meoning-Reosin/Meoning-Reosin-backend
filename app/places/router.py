@@ -20,6 +20,7 @@ from app.external.seoul import SeoulOpenApi
 from app.external.tour import TourApi
 from app.places import schemas
 from app.places.bookmark_reader import BookmarkReader, get_bookmark_reader
+from app.places.ranking_reader import PlaceRankingReader, get_place_ranking_reader
 from app.places.congestion import CongestionService
 from app.places.repository import PlaceRepository, get_place_repository
 from app.places.service import PlaceService
@@ -34,8 +35,9 @@ def get_place_service(
     bookmarks: Annotated[BookmarkReader, Depends(get_bookmark_reader)],
     tour: Annotated[TourApi, Depends(get_tour_api)],
     odii: Annotated[OdiiApi, Depends(get_odii_api)],
+    ranking: Annotated[PlaceRankingReader, Depends(get_place_ranking_reader)],
 ) -> PlaceService:
-    return PlaceService(repo, bookmarks, tour=tour, odii=odii)
+    return PlaceService(repo, bookmarks, tour=tour, odii=odii, ranking=ranking)
 
 
 def get_congestion_service(
