@@ -15,6 +15,7 @@ from app.places.congestion import CongestionService
 from app.places.router import get_congestion_service, get_place_service
 from app.places.service import PlaceService
 from app.recommendations import schemas
+from app.recommendations.explainer import Explainer, get_explainer, make_chip
 from app.recommendations.scorer import AxisScorer, get_axis_scorer
 from app.recommendations.service import RecommendationService
 
@@ -26,8 +27,9 @@ def get_recommendation_service(
     places: Annotated[PlaceService, Depends(get_place_service)],
     scorer: Annotated[AxisScorer, Depends(get_axis_scorer)],
     congestion: Annotated[CongestionService, Depends(get_congestion_service)],
+    explainer: Annotated[Explainer | None, Depends(get_explainer)],
 ) -> RecommendationService:
-    return RecommendationService(repo, places, scorer, congestion=congestion)
+    return RecommendationService(repo, places, scorer, congestion=congestion, explainer=explainer)
 
 
 Service = Annotated[RecommendationService, Depends(get_recommendation_service)]
@@ -61,5 +63,12 @@ def recommend(
 
 # --- 19. 두 장소의 연결 설명 ---
 @router.get("/{place_id}/relations/{target_place_id}", response_model=schemas.RelationResponse)
-def relation(place_id: int, target_place_id: int, service: Service, lang: Lang):
-    return service.relation(place_id, target_place_id, lang=lang)
+def relation(
+    place_id: int,
+    target_place_id: int,
+    service: Service,
+    lang: Lang,
+    chip_axis: Annotated[str | None, Query(description="누른 칩의 축: era / building / religion / region. 없으면 칩 없음(전체)")] = None,
+    chip_tag: Annotated[str | None, Query(max_length=100, description="누른 칩의 태그 글자 (지역 칩은 생략 가능)")] = None,
+):
+    return service.relation(place_id, target_place_id, lang=lang, chip=make_chip(chip_axis, chip_tag))

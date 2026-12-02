@@ -65,6 +65,11 @@ class Settings(BaseSettings):
     # Azure AI Vision (사진 인식). 셋 다 있어야 진짜 인식기를 쓰고, 하나라도 비면 임시 인식기를 쓴다.
     azure_vision_endpoint: str = ""
     azure_vision_key: str = ""
+    # Azure OpenAI (연결 설명 RAG). 넷 다 있고 database_url도 있어야 진짜 설명기를 쓰고, 아니면 템플릿 문장을 쓴다.
+    azure_openai_endpoint: str = ""
+    azure_openai_key: str = ""
+    azure_openai_chat_deployment: str = ""  # 설명을 쓰는 chat 모델 배포 이름
+    azure_openai_embed_deployment: str = ""  # 칩 태그를 임베딩하는 모델 배포 이름 (문단을 만든 모델과 같아야 함)
     # PostgreSQL 주소 (예: postgresql://계정:비밀번호@서버:5432/DB?sslmode=require). 지금은 사진 인식 참조 벡터만 읽는다.
     database_url: str = ""
     # 회원·찜 같은 서비스 데이터를 어디에 둘지: memory(기본, 서버를 다시 켜면 사라짐) / db(DATABASE_URL의 PostgreSQL).
@@ -76,6 +81,16 @@ class Settings(BaseSettings):
     @property
     def vision_configured(self) -> bool:
         return bool(self.azure_vision_endpoint and self.azure_vision_key and self.database_url)
+
+    @property
+    def rag_configured(self) -> bool:
+        return bool(
+            self.azure_openai_endpoint
+            and self.azure_openai_key
+            and self.azure_openai_chat_deployment
+            and self.azure_openai_embed_deployment
+            and self.database_url
+        )
 
     @property
     def google_configured(self) -> bool:

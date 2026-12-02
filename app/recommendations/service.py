@@ -10,8 +10,10 @@
    - 지역 칩(정동·시청, 종로, 서대문): 가까운 순 (지역 이름표와 상관없이)
 4. 반경 안 후보가 MIN_RESULTS보다 적으면 반경 밖에서 가까운 곳으로 채운다.
 
-연결 설명은 지금 템플릿 문장이다. RAG(근거 문단 검색 + Azure OpenAI)가 준비되면
-_explain만 바꾸고 응답 모양은 그대로 둔다. 같이 가진 카테고리가 없으면 대본 첫 문장으로 대체(is_fallback).
+연결 설명(19)은 두 가지다.
+- explainer가 있으면(Azure OpenAI·DB 설정이 있을 때) RAG로 만든다 (explainer.py). 만들지 못하면 다음 장소 대본의 첫 문장으로 대체(is_fallback).
+- explainer가 없으면(로컬 개발, 테스트) 예전 템플릿 문장이다. 같이 가진 카테고리가 없으면 대본 첫 문장으로 대체.
+응답 모양은 둘 다 같다.
 """
 
 import re
@@ -25,6 +27,7 @@ from app.places.service import PlaceService
 from app.recommendations import config
 from app.recommendations import errors as _errors  # noqa: F401  오류 코드 등록
 from app.recommendations import schemas
+from app.recommendations.explainer import Chip, Explainer
 from app.recommendations.scorer import AxisScorer
 
 OVERALL_SHARE_WEIGHT = 0.7  # 전체 보기: 겹치는 카테고리 비율의 비중 (나머지는 가까움)
@@ -39,11 +42,13 @@ class RecommendationService:
         radius_m: int = config.RADIUS_M,
         min_results: int = config.MIN_RESULTS,
         congestion: CongestionService | None = None,  # 카드의 혼잡도 (없으면 null)
+        explainer: Explainer | None = None,  # 연결 설명 RAG (없으면 템플릿 문장)
     ) -> None:
         self.repo = repo
         self.places = places
         self.scorer = scorer
         self.congestion = congestion
+        self.explainer = explainer
         self.radius_m = radius_m
         self.min_results = min_results
 
@@ -157,7 +162,10 @@ class RecommendationService:
     # ------------------------------------------------------------------
     # 19. 두 장소의 연결 설명
     # ------------------------------------------------------------------
-    def relation(self, place_id: int, target_place_id: int, *, lang: str) -> schemas.RelationResponse:
+    def relation(
+        self, place_id: int, target_place_id: int, *, lang: str, chip: Chip | None = None
+    ) -> schemas.RelationResponse:
+        """chip: 사용자가 추천 카드를 누를 때 선택돼 있던 칩. 없으면 None (전체)"""
         if place_id == target_place_id:
             raise AppError("SAME_PLACE")
         a = self._get_place(place_id)
@@ -166,7 +174,17 @@ class RecommendationService:
         walk = walk_minutes(d)
         shared = self._shared_category_names(a, b, lang)
 
-        if shared:
+        explained = (
+            self.explainer.explain(a.id, pick(a.name, lang), b.id, pick(b.name, lang), lang=lang, chip=chip)
+            if self.explainer
+            else None
+        )
+        if explained is not None:  # RAG 설명 (검증 통과)
+            topic = explained.topic or (shared[0] if shared else _RELATED_TOPIC[lang])
+            explanation = explained.text
+            references = explained.references
+            is_fallback = False
+        elif shared and self.explainer is None:  # 설명기가 없을 때만 쓰는 예전 템플릿
             topic = shared[0]
             explanation = _explain(pick(a.name, lang), pick(a.summary, lang), pick(b.name, lang), pick(b.summary, lang), shared, walk, lang)
             references = [
@@ -175,7 +193,7 @@ class RecommendationService:
             ]
             is_fallback = False
         else:
-            # 같이 가진 카테고리가 없으면 기본 설명: 다음 장소 대본의 첫 문장 (명세서 19번)
+            # 같이 가진 카테고리가 없거나 RAG 설명을 만들지 못하면 기본 설명: 다음 장소 대본의 첫 문장 (명세서 19번)
             script = b.scripts.get(lang) or b.scripts.get("ko")
             topic = _NEARBY_TOPIC[lang]
             explanation = _first_sentence(script.content) if script else pick(b.summary, lang)
@@ -221,6 +239,7 @@ class RecommendationService:
 # --- 문장 템플릿 (언어별) ---
 _PLANNING_SOURCE = {"ko": "워크크 기획팀", "en": "Walk Creator Crew planning team"}
 _NEARBY_TOPIC = {"ko": "가까운 장소", "en": "Nearby place"}
+_RELATED_TOPIC = {"ko": "이어지는 이야기", "en": "Connected story"}  # RAG 설명인데 칩도, 같은 카테고리도 없을 때
 
 
 def _summary_line(matched: list[str], walk: int, lang: str) -> str:
