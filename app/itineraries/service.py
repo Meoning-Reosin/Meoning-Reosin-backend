@@ -98,8 +98,9 @@ class ItineraryService:
             raise AppError("PLACE_NOT_FOUND")
         if any(item.place_id == body.place_id for item in itinerary.items):
             raise AppError("PLACE_ALREADY_IN_ITINERARY")
+        visit_order = len(itinerary.items) + 1  # 맨 뒤 (담기 전에 센다: DB 저장소가 돌려준 일정은 담은 뒤 바뀌지 않음)
         item = self.repo.add_item(itinerary.id, body.place_id, body.memo)
-        return schemas.AddPlaceResponse(itinerary_id=itinerary.id, item_id=item.id, visit_order=len(itinerary.items))
+        return schemas.AddPlaceResponse(itinerary_id=itinerary.id, item_id=item.id, visit_order=visit_order)
 
     # ------------------------------------------------------------------ 29. 항목 고치기 (순서, 메모, 방문 체크)
     def update_item(
