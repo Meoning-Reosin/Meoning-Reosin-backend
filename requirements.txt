@@ -39,3 +39,9 @@ typing_extensions==4.16.0
 uvicorn==0.39.0
 # 일정 대화 실시간 연결(WebSocket, API 60)을 uvicorn이 처리할 때 필요
 websockets==17.4
+# DB 테이블 구조 관리 (마이그레이션)
+alembic==1.20.1
+Mako==1.4.3
+MarkupSafe==3.0.4
+# SQLAlchemy에서 vector 타입 쓰기
+pgvector==0.5.1
