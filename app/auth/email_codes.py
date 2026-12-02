@@ -1,4 +1,9 @@
-"""이메일 인증 코드와 로그인 실패 횟수 (repository 층, 임시: 메모리).
+"""이메일 인증 코드와 로그인 실패 횟수 (repository 층).
+
+- EmailCodeRepository: 전부 메모리 (기본, 테스트).
+- PostgresEmailCodeRepository: 인증 코드와 발송 제한은 DB(email_codes 테이블), 로그인 실패 잠금은 메모리.
+  STORAGE=db일 때. 서버가 여러 대여도 코드를 받은 서버와 확인하는 서버가 달라도 된다.
+  로그인 잠금은 서버를 다시 켜면 풀려도 괜찮은 보안 장치라 메모리에 둔다 (팀 결정 12/2).
 
 인증 코드
 - 6자리 숫자, 10분 동안 쓸 수 있다. 원래 숫자는 저장하지 않고 해시만 둔다.
@@ -9,7 +14,9 @@
 로그인 실패
 - 같은 이메일로 5번 틀리면 10분 동안 로그인을 막는다. 성공하거나 비밀번호를 재설정하면 초기화.
 
-서버가 여러 대가 되거나 다시 켜지면 사라진다. 나중에 Redis(또는 DB)로 옮긴다.
+메모리 버전은 서버가 여러 대가 되거나 다시 켜지면 사라진다.
+1시간 5번은 메모리 버전이 "최근 1시간 안의 발송 수", DB 버전이 "첫 발송부터 1시간 동안의 발송 수"로 센다
+(DB에 발송 시각 목록 대신 send_count, window_started_at 두 칸만 두기로 해서). 둘 다 한 시간에 5번을 넘지 못한다.
 """
 
 import hashlib
@@ -18,6 +25,11 @@ import secrets
 import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
+
+from sqlalchemy import Connection, Engine, text
+
+from app.core.storage import db_engine
 
 CODE_MINUTES = 10
 MAX_ATTEMPTS = 5
@@ -139,8 +151,151 @@ class EmailCodeRepository:
             self._locked_until.pop(email, None)
 
 
+# ---------------------------------------------------------------- DB 버전
+
+# 코드를 써 버렸거나 버렸을 때 code_hash에 넣는 값 (칸이 NOT NULL이라 빈 글자로 "코드 없음"을 나타낸다)
+_NO_CODE = ""
+# 메일 보내기가 실패해서 발송을 취소했을 때 sent_at에 넣는 값: 60초를 기다리지 않고 바로 다시 보낼 수 있게
+_LONG_AGO = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+class PostgresEmailCodeRepository:
+    """email_codes (email, purpose) 한 줄에 지금 코드와 발송 기록을 같이 둔다.
+
+    code_hash, attempts, expires_at: 지금 코드 (써 버리면 code_hash = '')
+    sent_at: 마지막 발송 (60초 제한), send_count + window_started_at: 1시간 5번 제한
+    같은 이메일로 동시에 요청이 와도 줄을 잠그고(SELECT ... FOR UPDATE) 처리해서 숫자가 어긋나지 않는다.
+    시각은 DB의 now()가 아니라 이 클래스의 now()를 쓴다 (메모리 버전과 같게, 테스트에서 시간을 바꿀 수 있게).
+    """
+
+    def __init__(self, engine: Engine, now=_now) -> None:
+        self.engine = engine
+        self.now = now
+        self._logins = EmailCodeRepository(now=lambda: self.now())  # 로그인 실패 잠금은 메모리
+
+    @staticmethod
+    def _lock_row(conn: Connection, purpose: str, email: str):
+        return (
+            conn.execute(
+                text(
+                    """
+                    SELECT code_hash, attempts, expires_at, sent_at, send_count, window_started_at
+                    FROM email_codes WHERE email = :email AND purpose = :purpose
+                    FOR UPDATE
+                    """
+                ),
+                {"email": email, "purpose": purpose},
+            )
+            .mappings()
+            .first()
+        )
+
+    @staticmethod
+    def _clear_code(conn: Connection, purpose: str, email: str) -> None:
+        conn.execute(
+            text("UPDATE email_codes SET code_hash = :none, attempts = 0 WHERE email = :email AND purpose = :purpose"),
+            {"none": _NO_CODE, "email": email, "purpose": purpose},
+        )
+
+    # --- 인증 코드 ---
+    def issue(self, purpose: str, email: str) -> str:
+        now = self.now()
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        params = {"email": email, "purpose": purpose, "hash": _digest(code), "expires": now + timedelta(minutes=CODE_MINUTES), "now": now}
+        with self.engine.begin() as conn:
+            row = self._lock_row(conn, purpose, email)
+            if row is None:
+                # 처음 보내는 이메일. 동시에 같은 줄을 만들려고 하면 하나만 들어가고, 나머지는 줄을 잠그고 다시 본다.
+                inserted = conn.execute(
+                    text(
+                        """
+                        INSERT INTO email_codes (email, purpose, code_hash, attempts, expires_at, sent_at, send_count, window_started_at)
+                        VALUES (:email, :purpose, :hash, 0, :expires, :now, 1, :now)
+                        ON CONFLICT (email, purpose) DO NOTHING
+                        RETURNING email
+                        """
+                    ),
+                    params,
+                ).first()
+                if inserted is not None:
+                    return code
+                row = self._lock_row(conn, purpose, email)
+
+            waited = (now - row["sent_at"]).total_seconds()
+            if waited < RESEND_SECONDS:
+                raise SendLimited(RESEND_SECONDS - int(waited))
+            window_start, count = row["window_started_at"], row["send_count"]
+            if now - window_start >= timedelta(hours=1):
+                window_start, count = now, 0
+            if count >= MAX_SENDS_PER_HOUR:
+                raise SendLimited(int((window_start + timedelta(hours=1) - now).total_seconds()) + 1)
+            conn.execute(
+                text(
+                    """
+                    UPDATE email_codes
+                    SET code_hash = :hash, attempts = 0, expires_at = :expires, sent_at = :now,
+                        send_count = :count, window_started_at = :window
+                    WHERE email = :email AND purpose = :purpose
+                    """
+                ),
+                dict(params, count=count + 1, window=window_start),
+            )
+            return code
+
+    def cancel_last_send(self, purpose: str, email: str) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(
+                text(
+                    """
+                    UPDATE email_codes
+                    SET code_hash = :none, attempts = 0, sent_at = :long_ago, send_count = GREATEST(send_count - 1, 0)
+                    WHERE email = :email AND purpose = :purpose
+                    """
+                ),
+                {"none": _NO_CODE, "long_ago": _LONG_AGO, "email": email, "purpose": purpose},
+            )
+
+    def check(self, purpose: str, email: str, code: str) -> bool:
+        with self.engine.begin() as conn:
+            row = self._lock_row(conn, purpose, email)
+            if row is None or row["code_hash"] == _NO_CODE:
+                return False
+            if row["expires_at"] <= self.now() or row["attempts"] >= MAX_ATTEMPTS:
+                self._clear_code(conn, purpose, email)
+                return False
+            if hmac.compare_digest(row["code_hash"], _digest(code.strip())):
+                self._clear_code(conn, purpose, email)
+                return True
+            attempts = row["attempts"] + 1
+            if attempts >= MAX_ATTEMPTS:
+                self._clear_code(conn, purpose, email)
+            else:
+                conn.execute(
+                    text("UPDATE email_codes SET attempts = :a WHERE email = :email AND purpose = :purpose"),
+                    {"a": attempts, "email": email, "purpose": purpose},
+                )
+            return False
+
+    # --- 로그인 실패 (메모리) ---
+    def locked_seconds(self, email: str) -> int:
+        return self._logins.locked_seconds(email)
+
+    def record_failure(self, email: str) -> None:
+        self._logins.record_failure(email)
+
+    def clear_failures(self, email: str) -> None:
+        self._logins.clear_failures(email)
+
+
 _repository = EmailCodeRepository()
 
 
-def get_email_code_repository() -> EmailCodeRepository:
-    return _repository
+@lru_cache
+def _postgres_repository(engine: Engine) -> PostgresEmailCodeRepository:
+    return PostgresEmailCodeRepository(engine)
+
+
+def get_email_code_repository() -> EmailCodeRepository | PostgresEmailCodeRepository:
+    """서버 전체가 함께 쓰는 저장소 하나. STORAGE=db면 코드는 DB, 아니면 전부 메모리."""
+    engine = db_engine()
+    return _postgres_repository(engine) if engine is not None else _repository
