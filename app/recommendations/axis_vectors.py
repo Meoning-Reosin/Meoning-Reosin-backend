@@ -7,6 +7,7 @@ DB 테이블 (AI 레포 recommend/embed_tags.py가 채움, 백엔드는 읽기�
                    UNIQUE(place_id, axis_id, model_version)
 
 - 축 점수: 이 장소가 그 축에 얼마나 강한가. embed_tags.py가 계산해 넣은 score(0~1)를 그대로 읽는다.
+- 칩 태그: 지금 장소의 축별 태그 글자(tags). 추천 화면 위 칩이 된다 (API 18).
 - 연결 유사도: 두 장소의 같은 축 벡터끼리 코사인 유사도. 벡터가 모두 길이 1이라
   pgvector의 코사인 "거리" <=> 로 1 - 거리 = 유사도. 비교는 DB(pgvector)가 한다 (사진 인식 references.py와 같게).
 
@@ -28,6 +29,10 @@ class AxisVectors(Protocol):
         """지금 장소와 다른 장소들의 그 축 코사인 유사도. {place_id: 유사도}
         지금 장소에 그 축 줄이 없으면 빈 dict.
         """
+        ...
+
+    def place_tags(self, place_id: int, model_version: str) -> dict[str, list[str]]:
+        """이 장소의 축별 태그 글자. {axis: [태그, ...]} (tags 순서 그대로). 줄이 없는 축은 빠진다."""
         ...
 
 
@@ -53,6 +58,16 @@ _LINK_SIMILARITIES = text(
 )
 
 
+_PLACE_TAGS = text(
+    """
+    SELECT a.key, t.tags
+    FROM place_axis_tags t
+    JOIN axes a ON a.axis_id = t.axis_id
+    WHERE t.place_id = :place_id AND t.model_version = :model_version
+    """
+)
+
+
 class PostgresAxisVectors:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
@@ -67,6 +82,11 @@ class PostgresAxisVectors:
         with self.engine.connect() as conn:
             return {int(place_id): float(similarity) for place_id, similarity in conn.execute(_LINK_SIMILARITIES, params)}
 
+    def place_tags(self, place_id: int, model_version: str) -> dict[str, list[str]]:
+        with self.engine.connect() as conn:
+            rows = conn.execute(_PLACE_TAGS, {"place_id": place_id, "model_version": model_version})
+            return {axis: list(tags) for axis, tags in rows}
+
 
 @dataclass(frozen=True)
 class AxisRow:
@@ -77,6 +97,7 @@ class AxisRow:
     model_version: str
     score: float
     embedding: list[float]  # 길이 1
+    tags: tuple[str, ...] = ()
 
 
 class InMemoryAxisVectors:
@@ -100,4 +121,9 @@ class InMemoryAxisVectors:
             place_id: sum(x * y for x, y in zip(base.embedding, r.embedding))
             for place_id, r in rows.items()
             if place_id != base_place_id
+        }
+
+    def place_tags(self, place_id: int, model_version: str) -> dict[str, list[str]]:
+        return {
+            r.axis: list(r.tags) for r in self.rows if r.place_id == place_id and r.model_version == model_version
         }

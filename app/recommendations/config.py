@@ -16,6 +16,9 @@ SCORER = os.getenv("RECOMMEND_SCORER", "auto")
 # 장소 축 벡터를 만든 임베딩 모델 (AI 레포 embed_tags.py의 EMBED_MODEL_VERSION과 같아야 비교할 수 있다)
 EMBED_MODEL_VERSION = os.getenv("EMBED_MODEL_VERSION", "text-embedding-3-small")
 
+# 추천 화면 칩: 축(시대·건물·종교)마다 지금 장소의 AI 태그를 tags 순서대로 몇 개까지 보여 줄지
+CHIP_TAGS_PER_AXIS = int(os.getenv("CHIP_TAGS_PER_AXIS", "3"))
+
 # --- 연결 설명 (API 19, RAG: 근거 문단 검색 + Azure OpenAI) ---
 # 어떤 설명기를 쓸지: auto(Azure OpenAI 키·DB 주소가 다 있으면 rag, 아니면 template) / rag / template(예전 템플릿 문장)
 EXPLAINER = os.getenv("RECOMMEND_EXPLAINER", "auto")

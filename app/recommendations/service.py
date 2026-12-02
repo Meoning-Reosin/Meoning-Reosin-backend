@@ -4,11 +4,16 @@
 1. 지금 장소에서 반경(RADIUS_M) 안의 장소만 후보로 남긴다. 지금 장소는 뺀다.
 2. 남은 시간(remaining_minutes)을 보내면 도보 + 관람 시간이 그 안에 드는 곳만 남긴다.
    시대·건물·종교 칩이면 그 축으로 추천할 수 없는 곳(scorer.has_axis = False, 태그가 빈 축)도 뺀다.
-3. 누른 칩에 따라 정렬한다.
+3. 누른 칩(chip_axis·chip_tag, 예전 방식은 category_id)에 따라 정렬한다.
    - 칩 없음(전체): 겹치는 카테고리 비율 70% + 가까움 30%
    - 시대·건물·종교 칩: 축 점수 × 연결 유사도 (scorer.py)
    - 지역 칩(정동·시청, 종로, 서대문): 가까운 순 (지역 이름표와 상관없이)
 4. 반경 안 후보가 MIN_RESULTS보다 적으면 반경 밖에서 가까운 곳으로 채운다.
+
+화면 위 칩(filters, 12/2 AI 파트와 합의):
+- 지금 장소의 AI 태그(place_axis_tags.tags)를 축마다 CHIP_TAGS_PER_AXIS개까지 + 지금 장소의 지역 카테고리 칩
+- AI 태그가 없으면(로컬 개발, 태그 생성 전) 지금 장소의 카테고리로 칩을 만든다 (예전과 같은 칩)
+- 같은 축의 태그는 추천 목록이 같다 (정렬은 축으로만). 태그는 어떤 칩이 눌렸는지 표시하고, API 19 설명에 쓰인다.
 
 연결 설명(19)은 두 가지다.
 - explainer가 있으면(Azure OpenAI·DB 설정이 있을 때) RAG로 만든다 (explainer.py). 만들지 못하면 다음 장소 대본의 첫 문장으로 대체(is_fallback).
@@ -27,8 +32,8 @@ from app.places.service import PlaceService
 from app.recommendations import config
 from app.recommendations import errors as _errors  # noqa: F401  오류 코드 등록
 from app.recommendations import schemas
-from app.recommendations.explainer import Chip, Explainer
-from app.recommendations.scorer import AxisScorer
+from app.recommendations.explainer import REGION, Chip, Explainer, make_chip
+from app.recommendations.scorer import AXES, AxisScorer
 
 OVERALL_SHARE_WEIGHT = 0.7  # 전체 보기: 겹치는 카테고리 비율의 비중 (나머지는 가까움)
 
@@ -62,6 +67,8 @@ class RecommendationService:
         lang: str,
         user_id: int | None,
         category_id: int | None = None,
+        chip_axis: str | None = None,
+        chip_tag: str | None = None,
         remaining_minutes: int | None = None,
         lat: float | None = None,
         lng: float | None = None,
@@ -72,13 +79,20 @@ class RecommendationService:
             raise AppError("INVALID_LOCATION")
         origin = (lat, lng) if lat is not None else (base.lat, base.lng)
 
+        chip = make_chip(chip_axis, chip_tag)  # 잘못된 조합이면 INVALID_CHIP
         axis: str | None = None
-        if category_id is not None:
+        if chip is not None:  # 새 방식. chip_axis가 있으면 category_id는 보지 않는다
+            category_id = None
+            axis = None if chip.axis == REGION else chip.axis
+            basis = "distance" if chip.axis == REGION else "axis"
+        elif category_id is not None:  # 예전 방식 (프론트가 바뀔 때까지)
             category = self.repo.get_category(category_id)
             if category is None:
                 raise AppError("CATEGORY_NOT_FOUND")
             axis = category.axis
-        basis = "overall" if category_id is None else ("axis" if axis else "distance")
+            basis = "axis" if axis else "distance"
+        else:
+            basis = "overall"
 
         # 1·2. 후보 고르기: (장소, 지금 장소에서의 거리, 출발 위치에서의 거리)
         candidates = []
@@ -98,7 +112,7 @@ class RecommendationService:
 
         # 3. 점수 매기고 정렬. 반경 안 장소를 먼저, 채운 장소는 뒤에
         def ranked(group):
-            scored = [(self._relevance(base, p, d_base, category_id, axis), d_base, p, d_origin) for p, d_base, d_origin in group]
+            scored = [(self._relevance(base, p, d_base, basis, axis), d_base, p, d_origin) for p, d_base, d_origin in group]
             scored.sort(key=lambda s: (-s[0], s[1], s[2].id))
             return scored
 
@@ -139,20 +153,41 @@ class RecommendationService:
 
         return schemas.RecommendationResponse(
             base_place=self._brief(base, lang),
-            filters=[
-                schemas.Filter(category_id=c.id, name=pick(c.name, lang), axis=c.axis)
-                for cid in base.category_ids
-                if (c := self.repo.get_category(cid)) is not None
-            ],
+            filters=self._filters(base, lang),
+            chip_axis=chip.axis if chip else None,
+            chip_tag=chip.tag if chip else None,
             category_id=category_id,
             basis=basis,
             radius_m=self.radius_m,
             items=items,
         )
 
-    def _relevance(self, base: Place, other: Place, d_base: int, category_id: int | None, axis: str | None) -> float:
+    def _filters(self, base: Place, lang: str) -> list[schemas.Filter]:
+        """화면 위 칩. AI 태그 칩(시대 → 건물 → 종교 순) 다음에 지역 칩. AI 태그가 없으면 카테고리 칩."""
+        categories = [c for cid in base.category_ids if (c := self.repo.get_category(cid)) is not None]
+        region = [
+            schemas.Filter(axis=REGION, tag=None, name=pick(c.name, lang), category_id=c.id)
+            for c in categories
+            if c.axis is None
+        ]
+        tags = self.scorer.chip_tags(base)
+        if tags is None:  # 카테고리 칩: 시대·건물·종교 카테고리는 카테고리 이름(한국어)을 태그로 쓴다
+            return [
+                schemas.Filter(axis=c.axis, tag=pick(c.name, "ko"), name=pick(c.name, lang), category_id=c.id)
+                if c.axis
+                else schemas.Filter(axis=REGION, tag=None, name=pick(c.name, lang), category_id=c.id)
+                for c in categories
+            ]
+        chips = [
+            schemas.Filter(axis=axis, tag=tag, name=tag, category_id=None)  # name: 영어 태그(tags_en)가 생기면 화면 언어로
+            for axis in AXES
+            for tag in list(dict.fromkeys(tags.get(axis, [])))[: config.CHIP_TAGS_PER_AXIS]
+        ]
+        return chips + region
+
+    def _relevance(self, base: Place, other: Place, d_base: int, basis: str, axis: str | None) -> float:
         closeness = max(0.0, 1 - d_base / (2 * self.radius_m))  # 반경의 두 배에서 0
-        if category_id is None:
+        if basis == "overall":
             share = len(set(base.category_ids) & set(other.category_ids)) / max(1, len(base.category_ids))
             return OVERALL_SHARE_WEIGHT * share + (1 - OVERALL_SHARE_WEIGHT) * closeness
         if axis is None:  # 지역 칩: 가까운 순

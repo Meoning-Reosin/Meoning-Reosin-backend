@@ -70,7 +70,7 @@ def test_recommend_overall_ranks_shared_categories_first(env):
     assert body["category_id"] is None
     assert body["radius_m"] == 1000
     # 칩 = 기준 장소의 카테고리, 축 함께
-    assert [(f["category_id"], f["axis"]) for f in body["filters"]] == [(3, "era"), (7, None)]
+    assert [(f["category_id"], f["axis"]) for f in body["filters"]] == [(3, "era"), (7, "region")]
     # 두 카테고리를 다 같이 가진 러시아공사관이 1등, 정동·시청만 같은 두 곳, 겹침 없는 두 곳 순
     assert ids(r) == [6, 10, 7, 3, 4]
     first = body["items"][0]

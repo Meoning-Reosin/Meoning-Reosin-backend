@@ -76,6 +76,11 @@ class BrokenVectors:
     def link_similarities(self, base_place_id, axis, model_version):
         raise SQLAlchemyError("DB 연결 실패")
 
+    def place_tags(self, place_id, model_version):
+        if self.links_only:
+            return self.ok.place_tags(place_id, model_version)
+        raise SQLAlchemyError("DB 연결 실패")
+
 
 def vector_scorer(vectors, model_version: str = MODEL) -> VectorAxisScorer:
     return VectorAxisScorer(vectors, CategoryAxisScorer(get_place_repository()), model_version)
@@ -190,3 +195,82 @@ def test_get_axis_scorer(monkeypatch, mode, database_url, expected):
     monkeypatch.setattr(scorer_module, "get_settings", lambda: settings)
     monkeypatch.setattr(scorer_module, "get_engine", lambda: None)  # 진짜 DB에 붙지 않게
     assert isinstance(get_axis_scorer(), expected)
+
+
+# --- 화면 위 칩 (AI 태그 칩, 12/2) ---
+TAGGED_ROWS = [
+    AxisRow(1, "era", MODEL, 0.7, [1.0, 0.0], ("대한제국", "개화기", "대한제국", "근대", "일제강점기")),
+    AxisRow(1, "religion", MODEL, 0.4, [1.0, 0.0], ("제천 의례",)),
+    AxisRow(1, "building", MODEL, 0.6, [1.0, 0.0], ("석조 제단", " ")),
+    *ERA_ROWS[1:],
+]
+
+
+def chips(body: dict) -> list[tuple]:
+    return [(f["axis"], f["tag"], f["name"], f["category_id"]) for f in body["filters"]]
+
+
+def call(client, scorer, params: dict, lang: str = "ko"):
+    repo = get_place_repository()
+    service = RecommendationService(repo, PlaceService(repo, NoBookmarks()), scorer)
+    app.dependency_overrides[get_recommendation_service] = lambda: service
+    return client.get(f"{PLACES}/1/recommendations", params=params, headers={"Accept-Language": lang})
+
+
+def test_filters_are_ai_tags_then_region(client):
+    body = call(client, vector_scorer(InMemoryAxisVectors(TAGGED_ROWS)), {}).json()
+    assert chips(body) == [
+        ("era", "대한제국", "대한제국", None),  # 시대 → 건물 → 종교 순, 겹친 태그·빈 태그는 빼고 축마다 3개까지
+        ("era", "개화기", "개화기", None),
+        ("era", "근대", "근대", None),
+        ("building", "석조 제단", "석조 제단", None),
+        ("religion", "제천 의례", "제천 의례", None),
+        ("region", None, "정동·시청", REGION_CHIP),  # 지역 칩은 카테고리 그대로
+    ]
+
+
+def test_filter_names_in_english(client):
+    body = call(client, vector_scorer(InMemoryAxisVectors(TAGGED_ROWS)), {}, lang="en").json()
+    assert body["filters"][0]["name"] == "대한제국"  # 영어 태그(tags_en)가 생기기 전까지는 한국어 태그
+    assert body["filters"][-1]["name"] == "Jeong-dong & City Hall"
+
+
+def test_without_ai_tags_filters_are_categories(client):
+    body = call(client, vector_scorer(InMemoryAxisVectors(ERA_ROWS[1:])), {}).json()  # 환구단에 태그 줄이 없음
+    assert chips(body) == [("era", "대한제국", "대한제국", ERA_CHIP), ("region", None, "정동·시청", REGION_CHIP)]
+    category = call(client, CategoryAxisScorer(get_place_repository()), {}).json()  # DB가 없을 때도 같은 칩
+    assert chips(category) == chips(body)
+
+
+def test_tag_chip_sorts_by_axis_like_category_chip(client):
+    scorer = vector_scorer(InMemoryAxisVectors(TAGGED_ROWS))
+    by_tag = call(client, scorer, {"chip_axis": "era", "chip_tag": "개화기"}).json()
+    assert (by_tag["basis"], by_tag["chip_axis"], by_tag["chip_tag"], by_tag["category_id"]) == ("axis", "era", "개화기", None)
+    assert ranked(by_tag) == [(6, 0.64), (10, 0.3), (7, 0.0)]
+    other_tag = call(client, vector_scorer(InMemoryAxisVectors(TAGGED_ROWS)), {"chip_axis": "era", "chip_tag": "대한제국"}).json()
+    assert ranked(other_tag) == ranked(by_tag)  # 같은 축의 태그는 목록이 같다 (합의 사항)
+
+
+def test_region_chip_and_old_category_id(client):
+    scorer = CategoryAxisScorer(get_place_repository())
+    region = call(client, scorer, {"chip_axis": "region"}).json()
+    old = call(client, scorer, {"category_id": REGION_CHIP}).json()
+    assert region["basis"] == old["basis"] == "distance"
+    assert ranked(region) == ranked(old)
+    assert (region["chip_axis"], region["chip_tag"], old["category_id"], old["chip_axis"]) == ("region", None, REGION_CHIP, None)
+
+
+def test_chip_axis_wins_over_category_id(client):
+    body = call(client, CategoryAxisScorer(get_place_repository()), {"chip_axis": "region", "category_id": ERA_CHIP}).json()
+    assert (body["basis"], body["category_id"]) == ("distance", None)
+
+
+@pytest.mark.parametrize("params", [{"chip_axis": "era"}, {"chip_tag": "대한제국"}, {"chip_axis": "color", "chip_tag": "빨강"}])
+def test_invalid_chip(client, params):
+    r = call(client, CategoryAxisScorer(get_place_repository()), params)
+    assert (r.status_code, r.json()["detail"]["code"]) == (422, "INVALID_CHIP")
+
+
+def test_tag_db_error_falls_back_to_category_chips(client):
+    body = call(client, vector_scorer(BrokenVectors()), {}).json()
+    assert chips(body) == [("era", "대한제국", "대한제국", ERA_CHIP), ("region", None, "정동·시청", REGION_CHIP)]
