@@ -195,6 +195,69 @@ def test_english_uses_english_limit_and_references():
     assert "[11] 환구단은 1897년에 만들어졌다." in sent_text(llm)  # 근거 문단은 한국어 그대로
 
 
+# --- 영어 화면: 주제(topic)와 한글 혼입 ---
+EN_ANSWER = json.dumps(
+    {"explanation": "Both were built in the same era.", "topic": "Enlightenment era", "evidence_ids": [11, 21]}
+)
+
+
+def explain_en(explainer, chip=None):
+    return explainer.explain(A, "Hwangudan", B, "Paichai", lang="en", chip=chip)
+
+
+def test_english_topic_comes_from_llm_not_the_korean_chip_tag():
+    explainer, llm = make(FakeLlm(EN_ANSWER))
+    result = explain_en(explainer, Chip("era", "개화기"))
+    assert result.topic == "Enlightenment era"  # 한국어 칩 태그 "개화기"가 아님
+    assert "개화기" in sent_text(llm)  # 칩은 LLM에게 주제로 전달됨 (옮겨 쓰라고 요청)
+
+
+def test_english_topic_missing_or_korean_becomes_none():
+    for topic in (None, "개화기"):
+        extra = {} if topic is None else {"topic": topic}
+        answer = json.dumps({"explanation": "Both were built then.", "evidence_ids": [11, 21], **extra})
+        result = explain_en(make(FakeLlm(answer))[0], Chip("era", "개화기"))
+        assert result.text == "Both were built then." and result.topic is None  # service가 영어 대체 문구를 정함
+
+
+def test_no_chip_means_no_topic_so_service_uses_default_text():
+    explainer, _ = make(FakeLlm(EN_ANSWER))
+    assert explain_en(explainer, None).topic is None  # LLM이 topic을 줘도 칩이 없으면 쓰지 않음
+    assert explain_en(explainer, Chip(REGION, None)).topic == "Enlightenment era"  # 지역 칩도 칩이므로 LLM 주제를 씀
+
+
+def test_korean_topic_is_still_the_chip_tag():
+    answer = json.dumps({"explanation": "두 곳 모두 개화기에 세워졌어요.", "topic": "LLM 주제", "evidence_ids": [11, 21]}, ensure_ascii=False)
+    explainer, _ = make(FakeLlm(answer))
+    assert explain(explainer, Chip("era", "개화기")).topic == "개화기"  # 한국어는 지금과 같음
+    assert explain(explainer, None).topic is None  # 칩이 없으면 service가 정함
+
+
+def test_english_explanation_with_korean_text_fails():
+    answer = json.dumps({"explanation": "Both stand near 환구단.", "topic": "Era", "evidence_ids": [11, 21]})
+    assert explain_en(make(FakeLlm(answer))[0]) is None  # 한글이 섞이면 실패 → 영어 대본 첫 문장으로 대체
+    # 한국어 화면에서는 한글이 당연히 괜찮음
+    assert explain(make()[0], None) is not None
+
+
+def test_english_prompt_asks_to_translate_and_for_topic():
+    explainer, llm = make(FakeLlm(EN_ANSWER))
+    explain_en(explainer, Chip("era", "개화기"))
+    system = llm.messages[-1][0]["content"]
+    assert "한글을 그대로 섞지 않는다" in system and "장소 이름은 아래에 적힌 이름 그대로" in system
+    assert '"topic"' in system and "English" in system
+    assert "Hwangudan" in sent_text(llm) and "Paichai" in sent_text(llm)  # 장소 이름은 영어로 전달
+    explain(make()[0], None)  # 한국어는 옮겨 쓰라는 문장이 없어야 함
+    ko_llm = FakeLlm()
+    explain(make(ko_llm)[0], None)
+    assert "한글을 그대로 섞지 않는다" not in ko_llm.messages[-1][0]["content"] and '"topic"' in ko_llm.messages[-1][0]["content"]
+
+
+def test_prompt_topic_length_is_a_setting():
+    system, _ = prompt.build_messages("A", "B", [], [], lang="en", max_chars=300, topic_max_chars=12)
+    assert "12자 이내" in system["content"]
+
+
 # --- 칩 ---
 def test_make_chip():
     assert make_chip(None, None) is None
@@ -270,6 +333,40 @@ def test_api_relation_english(client):
     body = client.get(f"{PLACES}/{A}/relations/{B}", headers={"Accept-Language": "en"}).json()
     assert body["explanation"] == "Both were built then."
     assert body["references"][0]["title"].endswith("narration")
+
+
+def test_api_relation_english_topic_is_english(client):
+    use_explainer(make(FakeLlm(EN_ANSWER))[0])
+    headers = {"Accept-Language": "en"}
+    body = client.get(f"{PLACES}/{A}/relations/{B}", params={"chip_axis": "era", "chip_tag": "개화기"}, headers=headers).json()
+    assert body["topic"] == "Enlightenment era"
+    assert "개화기" not in json.dumps(body, ensure_ascii=False)  # 영어 응답 어디에도 한국어 칩 태그가 없음
+    assert not any(ch for ch in body["topic"] + body["explanation"] if "가" <= ch <= "힣")
+
+
+def test_api_relation_english_without_chip_uses_default_text_not_llm_topic(client):
+    use_explainer(make(FakeLlm(EN_ANSWER))[0])
+    body = client.get(f"{PLACES}/{A}/relations/{B}", headers={"Accept-Language": "en"}).json()
+    repo = get_place_repository()
+    shared = [repo.get_category(c).name["en"] for c in repo.get_place(A).category_ids if c in repo.get_place(B).category_ids]
+    assert body["topic"] == (shared[0] if shared else "Connected story")  # LLM의 "Enlightenment era"가 아님
+
+
+def test_api_relation_english_without_llm_topic_uses_english_category_or_generic(client):
+    answer = json.dumps({"explanation": "Both were built then.", "evidence_ids": [11, 21]})  # topic 없음
+    use_explainer(make(FakeLlm(answer))[0])
+    body = client.get(f"{PLACES}/{A}/relations/{B}", params={"chip_axis": "era", "chip_tag": "개화기"}, headers={"Accept-Language": "en"}).json()
+    repo = get_place_repository()
+    shared = [repo.get_category(c).name["en"] for c in repo.get_place(A).category_ids if c in repo.get_place(B).category_ids]
+    assert body["topic"] == (shared[0] if shared else "Connected story")  # 영어 이름. 한국어 칩 태그가 새지 않음
+    assert not any("가" <= ch <= "힣" for ch in body["topic"])
+
+
+def test_api_relation_english_fallback_is_english(client):
+    use_explainer(make(FakeLlm("not json"))[0])
+    body = client.get(f"{PLACES}/{A}/relations/{B}", params={"chip_axis": "era", "chip_tag": "개화기"}, headers={"Accept-Language": "en"}).json()
+    assert body["is_fallback"] is True and body["topic"] == "Nearby place"
+    assert not any("가" <= ch <= "힣" for ch in body["explanation"] + body["topic"] + body["references"][0]["title"])
 
 
 def test_api_relation_without_explainer_keeps_template(client):

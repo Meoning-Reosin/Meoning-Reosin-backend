@@ -57,7 +57,7 @@ def make_chip(axis: str | None, tag: str | None) -> Chip | None:
 @dataclass(frozen=True)
 class Explanation:
     text: str
-    topic: str | None  # 칩 태그. 칩이 없으면 None (service가 정함)
+    topic: str | None  # 화면 주제. 칩이 있을 때만: 한국어는 칩 태그, 그 밖의 언어는 LLM이 만든 주제. 없으면 None (service가 기본 문구를 정함)
     references: list[schemas.Reference]  # 장소마다 하나 (그 장소에서 인용한 첫 문단)
 
 
@@ -79,6 +79,16 @@ _TITLE = {
     "intro": {"ko": "{name} 소개", "en": "{name} introduction"},
 }
 _SOURCE = {"script": {"ko": "odii", "en": "odii"}, "intro": {"ko": "워크크 기획팀", "en": "Walk Creator Crew planning team"}}
+
+
+def _topic(chip: Chip | None, lang: str, llm_topic: str | None) -> str | None:
+    """화면에 보이는 주제. None이면 service가 기본 문구(같이 가진 카테고리 이름 등)를 쓴다.
+    - 칩이 없으면 None
+    - 칩 태그는 한국어뿐이라, 한국어 화면은 태그 그대로 쓰고 그 밖의 화면은 LLM이 화면 언어로 만든 주제를 쓴다 (비면 None)
+    """
+    if chip is None:
+        return None
+    return chip.tag if lang == "ko" else llm_topic
 
 
 class RagExplainer:
@@ -112,7 +122,13 @@ class RagExplainer:
             )
             raw = self.llm.chat_json(messages)
             valid = validate(
-                raw, a_paragraphs + b_paragraphs, a_id, b_id, max_chars=max_chars, check_numbers=self.check_numbers
+                raw,
+                a_paragraphs + b_paragraphs,
+                a_id,
+                b_id,
+                max_chars=max_chars,
+                check_numbers=self.check_numbers,
+                forbid_hangul=lang != "ko",  # 한국어가 아닌 화면에 한글이 섞이면 실패 → 그 언어의 대본 첫 문장으로 대체
             )
         except (AzureOpenAIError, SQLAlchemyError, ValidationFailed) as e:
             logger.warning("연결 설명 실패 → 대본 첫 문장으로 대체 (장소 %s→%s): %s: %s", a_id, b_id, type(e).__name__, e)
@@ -120,7 +136,7 @@ class RagExplainer:
 
         return Explanation(
             text=valid.explanation,
-            topic=chip.tag if chip else None,
+            topic=_topic(chip, lang, valid.topic),
             references=self._references(valid.cited, {a_id: a_name, b_id: b_name}, lang),
         )
 

@@ -29,6 +29,8 @@ def _flag(name: str, default: bool) -> bool:
 RAG_SOURCE = os.getenv("RAG_PARAGRAPH_SOURCE", "script")
 # 장소마다 LLM에게 줄 근거 문단 수 (칩이 있으면 칩과 가까운 순, 없으면 두 장소의 가장 가까운 짝 순)
 RAG_TOP_K = int(os.getenv("RAG_TOP_K", "2"))
+# 화면에 보이는 주제(topic) 글자 수 상한. 한국어가 아닌 화면에서는 LLM이 이 길이 안에서 주제를 화면 언어로 만든다
+RAG_TOPIC_MAX_CHARS = int(os.getenv("RAG_TOPIC_MAX_CHARS", "30"))
 # 설명 글자 수 상한 (언어별). 넘으면 검증 실패 → 대본 첫 문장으로 대체
 RAG_MAX_CHARS = {"ko": int(os.getenv("RAG_MAX_CHARS_KO", "200")), "en": int(os.getenv("RAG_MAX_CHARS_EN", "400"))}
 # 설명 안의 숫자(1885, 3층)가 인용한 문단에 있는지 확인할지 (LLM이 가장 쉽게 지어내는 것이 연도와 숫자)
