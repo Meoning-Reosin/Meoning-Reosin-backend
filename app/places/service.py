@@ -189,6 +189,8 @@ class PlaceService:
             return False
         current = now.strftime("%H:%M")  # "09:30"처럼 같은 모양이면 글자 비교로 시각을 비교할 수 있다
         last_entry = op.last_admission or op.close
+        if op.open is None or last_entry is None:  # 영업 시각을 아직 모름 (DB에 영업 정보가 없는 장소)
+            return False
         return op.open <= current < last_entry
 
     # ------------------------------------------------------------------
