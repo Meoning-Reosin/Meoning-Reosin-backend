@@ -5,7 +5,13 @@
 바깥 API를 시험하는 테스트(tests/external)는 가짜 HTTP 응답을 넣은 클라이언트를 따로 끼운다.
 """
 
-import pytest
+import os
+
+# .env에 STORAGE=db가 있어도 일반 테스트는 메모리 저장소로 돈다 (환경변수가 .env보다 우선).
+# DB 저장소는 tests/db에서 TEST_DATABASE_URL을 줄 때만 따로 시험한다.
+os.environ["STORAGE"] = "memory"
+
+import pytest  # noqa: E402
 
 from app.external import deps
 from app.external.odii import OdiiApi

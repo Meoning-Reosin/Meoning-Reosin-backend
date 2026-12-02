@@ -67,6 +67,11 @@ class Settings(BaseSettings):
     azure_vision_key: str = ""
     # PostgreSQL 주소 (예: postgresql://계정:비밀번호@서버:5432/DB?sslmode=require). 지금은 사진 인식 참조 벡터만 읽는다.
     database_url: str = ""
+    # 회원·찜 같은 서비스 데이터를 어디에 둘지: memory(기본, 서버를 다시 켜면 사라짐) / db(DATABASE_URL의 PostgreSQL).
+    # db로 바꾸기 전에 그 DB에 alembic upgrade head로 테이블을 만들어 둔다. 사진 인식 벡터는 이 값과 상관없이 DB를 읽는다.
+    storage: str = "memory"
+    # 카카오·네이버 리프레시 토큰을 DB에 암호화해서 저장할 때 쓰는 키 (아무 긴 문자열). 비어 있으면 토큰을 저장하지 않는다.
+    oauth_token_key: str = ""
 
     @property
     def vision_configured(self) -> bool:
