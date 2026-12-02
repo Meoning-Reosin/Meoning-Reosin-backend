@@ -94,8 +94,8 @@ class MessageService:
 
     # ------------------------------------------------------------------ 공통
     def _sender(self, message: Message, lang: str) -> schemas.Sender:
-        user = self.users.get(message.sender_id)
-        if user is None:
+        user = self.users.get(message.sender_id) if message.sender_id is not None else None
+        if user is None:  # 탈퇴한 회원 (메모리: 회원이 없음, DB: sender_id가 NULL)
             return schemas.Sender(user_id=None, nickname=FORMER_MEMBER.get(lang, FORMER_MEMBER["ko"]), profile_image_url=None)
         return schemas.Sender(user_id=user.id, nickname=user.nickname, profile_image_url=user.profile_image_url)
 

@@ -2,7 +2,8 @@
 
 DB 테이블: itinerary_members (itinerary_id, user_id, joined_at). (itinerary_id, user_id)는 겹칠 수 없다.
 만든 사람은 이 표에 넣지 않는다. itineraries.owner_id가 만든 사람이다.
-지금은 메모리에 둔다 (DB가 오면 MemberRepository만 바꾼다).
+- MemberRepository: 메모리 (기본, 테스트)
+- PostgresMemberRepository: DB. STORAGE=db일 때. 두 클래스는 함수 이름과 결과가 같다.
 
 권한 (미결 사항 Q-36 1차 안)
 - 만든 사람(owner): 모든 것
@@ -15,9 +16,13 @@ DB에서는 ON DELETE CASCADE로 함께 지운다.
 
 import threading
 from datetime import UTC, datetime
+from functools import lru_cache
 from typing import Literal
 
+from sqlalchemy import Engine, text
+
 from app.core.errors import AppError, register_errors
+from app.core.storage import db_engine
 from app.itineraries import errors as _errors  # noqa: F401  ITINERARY_NOT_FOUND, FORBIDDEN 등록
 from app.itineraries.repository import Itinerary, ItineraryRepository
 
@@ -73,12 +78,75 @@ class MemberRepository:
                 del self._items[key]
 
 
+class PostgresMemberRepository:
+    """itinerary_members. 일정이나 회원을 지우면 DB 규칙(ON DELETE CASCADE)으로 같이 지워진다."""
+
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+
+    def add(self, itinerary_id: int, user_id: int) -> bool:
+        with self.engine.begin() as conn:
+            added = conn.execute(
+                text(
+                    """
+                    INSERT INTO itinerary_members (itinerary_id, user_id) VALUES (:i, :u)
+                    ON CONFLICT (itinerary_id, user_id) DO NOTHING RETURNING user_id
+                    """
+                ),
+                {"i": itinerary_id, "u": user_id},
+            ).first()
+            return added is not None
+
+    def remove(self, itinerary_id: int, user_id: int) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(text("DELETE FROM itinerary_members WHERE itinerary_id = :i AND user_id = :u"), {"i": itinerary_id, "u": user_id})
+
+    def is_member(self, itinerary_id: int, user_id: int) -> bool:
+        with self.engine.connect() as conn:
+            row = conn.execute(
+                text("SELECT 1 FROM itinerary_members WHERE itinerary_id = :i AND user_id = :u"), {"i": itinerary_id, "u": user_id}
+            ).first()
+            return row is not None
+
+    def list_members(self, itinerary_id: int) -> list[tuple[int, datetime]]:
+        with self.engine.connect() as conn:
+            rows = conn.execute(
+                text("SELECT user_id, joined_at FROM itinerary_members WHERE itinerary_id = :i ORDER BY joined_at, user_id"),
+                {"i": itinerary_id},
+            )
+            return [(user_id, joined_at) for user_id, joined_at in rows]
+
+    def count(self, itinerary_id: int) -> int:
+        with self.engine.connect() as conn:
+            return conn.execute(text("SELECT count(*) FROM itinerary_members WHERE itinerary_id = :i"), {"i": itinerary_id}).scalar_one()
+
+    def itinerary_ids_of(self, user_id: int) -> list[int]:
+        with self.engine.connect() as conn:
+            rows = conn.execute(
+                text("SELECT itinerary_id FROM itinerary_members WHERE user_id = :u ORDER BY joined_at, itinerary_id"), {"u": user_id}
+            )
+            return [itinerary_id for (itinerary_id,) in rows]
+
+    def delete_user(self, user_id: int) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(text("DELETE FROM itinerary_members WHERE user_id = :u"), {"u": user_id})
+
+
 _repository = MemberRepository()
 
 
-def get_member_repository() -> MemberRepository:
-    """서버 전체가 함께 쓰는 참여자 저장소. 테스트에서는 dependency_overrides로 새것을 끼운다."""
-    return _repository
+@lru_cache
+def _postgres_repository(engine: Engine) -> PostgresMemberRepository:
+    return PostgresMemberRepository(engine)
+
+
+def get_member_repository() -> MemberRepository | PostgresMemberRepository:
+    """서버 전체가 함께 쓰는 참여자 저장소. STORAGE=db면 DB, 아니면 메모리.
+
+    테스트에서는 dependency_overrides로 새것을 끼운다.
+    """
+    engine = db_engine()
+    return _postgres_repository(engine) if engine is not None else _repository
 
 
 def role_of(itinerary: Itinerary, user_id: int, members: MemberRepository) -> Role | None:

@@ -1,4 +1,7 @@
-"""공개 코스 찜 읽기·쓰기 (repository 층, 임시: 메모리).
+"""공개 코스 찜 읽기·쓰기 (repository 층).
+
+- CourseBookmarkRepository: 메모리. 서버를 다시 켜면 사라진다 (기본, 테스트).
+- PostgresCourseBookmarkRepository: DB. STORAGE=db일 때. 두 클래스는 함수 이름과 결과가 같다.
 
 DB 테이블: course_bookmarks (user_id, itinerary_id, created_at). (user_id, itinerary_id)는 겹칠 수 없다(UNIQUE).
 공개 코스 자체는 따로 저장하지 않는다. 여행 일정(itineraries)의 is_public 표시가 곧 공개 코스다 (Q-39).
@@ -9,6 +12,11 @@ DB에서는 일정이 지워지면 이 표의 줄도 함께 지워진다(ON DELE
 
 import threading
 from datetime import UTC, datetime
+from functools import lru_cache
+
+from sqlalchemy import Engine, text
+
+from app.core.storage import db_engine
 
 
 class CourseBookmarkRepository:
@@ -43,9 +51,73 @@ class CourseBookmarkRepository:
                 del self._items[key]
 
 
+class PostgresCourseBookmarkRepository:
+    """DB 테이블 course_bookmarks. (user_id, itinerary_id)가 기본키라 겹칠 수 없다."""
+
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+
+    def add(self, user_id: int, itinerary_id: int) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO course_bookmarks (user_id, itinerary_id) VALUES (:user_id, :itinerary_id) "
+                    "ON CONFLICT DO NOTHING"
+                ),
+                {"user_id": user_id, "itinerary_id": itinerary_id},
+            )
+
+    def remove(self, user_id: int, itinerary_id: int) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(
+                text("DELETE FROM course_bookmarks WHERE user_id = :user_id AND itinerary_id = :itinerary_id"),
+                {"user_id": user_id, "itinerary_id": itinerary_id},
+            )
+
+    def count(self, itinerary_id: int) -> int:
+        with self.engine.connect() as conn:
+            return conn.execute(
+                text("SELECT count(*) FROM course_bookmarks WHERE itinerary_id = :itinerary_id"),
+                {"itinerary_id": itinerary_id},
+            ).scalar_one()
+
+    def is_bookmarked(self, user_id: int, itinerary_id: int) -> bool:
+        with self.engine.connect() as conn:
+            return (
+                conn.execute(
+                    text("SELECT 1 FROM course_bookmarks WHERE user_id = :user_id AND itinerary_id = :itinerary_id"),
+                    {"user_id": user_id, "itinerary_id": itinerary_id},
+                ).first()
+                is not None
+            )
+
+    def list_itinerary_ids(self, user_id: int) -> list[int]:
+        with self.engine.connect() as conn:
+            return list(
+                conn.execute(
+                    text(
+                        "SELECT itinerary_id FROM course_bookmarks WHERE user_id = :user_id "
+                        "ORDER BY created_at DESC, itinerary_id DESC"
+                    ),
+                    {"user_id": user_id},
+                ).scalars()
+            )
+
+    def delete_user(self, user_id: int) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(text("DELETE FROM course_bookmarks WHERE user_id = :user_id"), {"user_id": user_id})
+
+
 _repository = CourseBookmarkRepository()
 
 
-def get_course_bookmark_repository() -> CourseBookmarkRepository:
-    """서버 전체가 함께 쓰는 공개 코스 찜 저장소. 테스트에서는 dependency_overrides로 새것을 끼운다."""
-    return _repository
+@lru_cache
+def _postgres_repository(engine: Engine) -> PostgresCourseBookmarkRepository:
+    return PostgresCourseBookmarkRepository(engine)
+
+
+def get_course_bookmark_repository() -> CourseBookmarkRepository | PostgresCourseBookmarkRepository:
+    """서버 전체가 함께 쓰는 공개 코스 찜 저장소. STORAGE=db면 DB, 아니면 메모리.
+    테스트에서는 dependency_overrides로 새것을 끼운다."""
+    engine = db_engine()
+    return _postgres_repository(engine) if engine is not None else _repository
