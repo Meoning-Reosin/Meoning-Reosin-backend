@@ -37,7 +37,7 @@ def unit(v):
 @pytest.fixture
 def engine(monkeypatch):
     eng = create_engine(sqlalchemy_url(URL))
-    for name in ("_AXIS_SCORES", "_LINK_SIMILARITIES"):
+    for name in ("_AXIS_SCORES", "_LINK_SIMILARITIES", "_PLACE_TAGS"):
         sql = str(getattr(axis_vectors, name))
         sql = re.sub(r"\bplace_axis_tags\b", TAGS_TABLE, sql)
         sql = re.sub(r"\baxes\b", AXES_TABLE, sql)
@@ -74,9 +74,10 @@ def insert(engine, rows: list[AxisRow]) -> None:
             conn.execute(
                 text(
                     f"INSERT INTO {TAGS_TABLE} (place_id, axis_id, model_version, tags, evidence, reviewed, score, embedding) "
-                    f"SELECT :p, axis_id, :m, ARRAY['태그'], '근거', true, :s, CAST(:e AS vector) FROM {AXES_TABLE} WHERE key = :a"
+                    f"SELECT :p, axis_id, :m, :tags, '근거', true, :s, CAST(:e AS vector) FROM {AXES_TABLE} WHERE key = :a"
                 ),
-                {"p": r.place_id, "a": r.axis, "m": r.model_version, "s": r.score, "e": to_pgvector(r.embedding)},
+                {"p": r.place_id, "a": r.axis, "m": r.model_version, "s": r.score, "e": to_pgvector(r.embedding),
+                 "tags": list(r.tags) or ["태그"]},
             )
 
 
@@ -105,3 +106,18 @@ def test_postgres_matches_python(engine):
 
     # 지금 장소에 그 축 줄이 없으면 빈 결과 (scorer가 B안으로 처리)
     assert pg.link_similarities(3, "era", MODEL) == {}
+
+
+def test_place_tags_same_as_memory(engine):
+    e = unit([1.0] + [0.0] * (DIM - 1))
+    rows = [
+        AxisRow(1, "era", MODEL, 0.7, e, ("대한제국", "개화기")),
+        AxisRow(1, "building", MODEL, 0.5, e, ("붉은 벽돌",)),
+        AxisRow(1, "era", "old-model", 0.5, e, ("옛 태그",)),  # 다른 모델 버전은 읽지 않음
+        AxisRow(2, "era", MODEL, 0.5, e, ("조선",)),
+    ]
+    insert(engine, rows)
+    got = PostgresAxisVectors(engine).place_tags(1, MODEL)
+    assert got == {"era": ["대한제국", "개화기"], "building": ["붉은 벽돌"]}  # tags 순서 그대로
+    assert got == InMemoryAxisVectors(rows).place_tags(1, MODEL)
+    assert PostgresAxisVectors(engine).place_tags(99, MODEL) == {}

@@ -23,9 +23,12 @@ class PlaceBrief(BaseModel):
 
 
 class Filter(BaseModel):
-    category_id: int
-    name: str
-    axis: str | None  # era / building / religion. 지역 카테고리는 null (누르면 가까운 순)
+    """추천 화면 위 칩 하나. 누르면 axis·tag를 chip_axis·chip_tag로 API 18·19에 그대로 보낸다."""
+
+    axis: str  # era / building / religion / region (region은 누르면 가까운 순)
+    tag: str | None  # 한국어 원본 태그 (AI 태그 칩). 지역 칩은 null
+    name: str  # 화면에 보일 글자. 지금은 한국어 태그 (영어 태그 tags_en은 준비 중)
+    category_id: int | None  # 지역 칩·카테고리 칩만 값 있음. 예전 category_id 쿼리 호환용
 
 
 # --- 18. 다음 장소 추천 ---
@@ -53,8 +56,10 @@ class RecommendationItem(BaseModel):
 
 class RecommendationResponse(BaseModel):
     base_place: PlaceBrief
-    filters: list[Filter]  # 화면 위 카테고리 칩 = 지금 장소가 가진 카테고리
-    category_id: int | None  # 적용된 칩. 없으면 null(전체)
+    filters: list[Filter]  # 화면 위 칩 = 지금 장소의 AI 태그(축마다 최대 3개) + 지역 칩. AI 태그가 없으면 지금 장소의 카테고리
+    chip_axis: str | None  # 적용된 칩의 축. 없으면 null(전체)
+    chip_tag: str | None  # 적용된 칩의 태그 (지역 칩은 null)
+    category_id: int | None  # 예전 category_id 쿼리로 적용한 칩 (호환용). chip_axis를 쓰면 null
     basis: Basis  # overall(전체) / axis(시대·건물·종교 칩) / distance(지역 칩)
     radius_m: int
     items: list[RecommendationItem]

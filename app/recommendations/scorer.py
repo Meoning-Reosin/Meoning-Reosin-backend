@@ -45,6 +45,10 @@ class AxisScorer(Protocol):
         """0~1. 두 장소가 그 축으로 얼마나 이어지나."""
         ...
 
+    def chip_tags(self, place: Place) -> dict[str, list[str]] | None:
+        """이 장소의 AI 태그 {축: [태그, ...]}. 쓸 수 없으면(태그 없음, DB 없음) None → service가 카테고리 칩으로 대신."""
+        ...
+
 
 class CategoryAxisScorer:
     """임시: 카테고리로 어림한다.
@@ -74,12 +78,16 @@ class CategoryAxisScorer:
             return 0.0
         return len(a & b) / len(a | b)
 
+    def chip_tags(self, place: Place) -> dict[str, list[str]] | None:
+        return None  # AI 태그가 없다 → 카테고리 칩
+
 
 class VectorAxisScorer:
     """AI 파트의 장소 축 벡터로 계산한다.
 
     요청마다 새로 만든다 (get_axis_scorer). DB에서 읽은 값은 이 요청 안에서만 기억한다:
     축 점수는 축마다 한 번, 연결 유사도는 (지금 장소, 축)마다 한 번 읽는다 → 한 요청에 쿼리 두 번.
+    화면 위 칩을 만들려고 지금 장소의 태그(chip_tags)를 한 번 더 읽는다.
     """
 
     def __init__(
@@ -142,6 +150,16 @@ class VectorAxisScorer:
             return 1.0  # B안: 지금 장소에 그 축 줄이 없으면 후보의 축 점수만으로 정렬
         similarity = self._link_similarities(base, axis).get(other.id, 0.0)
         return min(1.0, max(0.0, similarity))  # 코사인 유사도는 -1~1. 응답은 0~1만 쓰므로 자른다
+
+    def chip_tags(self, place: Place) -> dict[str, list[str]] | None:
+        try:
+            tags = self.vectors.place_tags(place.id, self.model_version)
+        except SQLAlchemyError as e:
+            logger.warning("장소 태그 DB 조회 실패 → 카테고리 칩으로 대신: %s", type(e).__name__)
+            return None
+        tags = {axis: [t.strip() for t in tags.get(axis, []) if t and t.strip()] for axis in AXES}
+        tags = {axis: values for axis, values in tags.items() if values}
+        return tags or None
 
 
 def use_vectors() -> bool:
