@@ -3,9 +3,7 @@
 - 같은 번호는 갱신하므로 여러 번 실행해도 안전하다.
 - 한 트랜잭션으로 실행하므로 중간에 실패하면 아무것도 저장되지 않는다.
 - 장소를 지우고 다시 넣지 않는다 (벡터·태그가 함께 지워지므로).
-- thumbnail_path는 비어 있을 때만 채운다. 해설의 title·source·audio_path는 건드리지 않는다 (나중에 채운 값을 지우지 않게).
-- 영업 정보(place_operating_info)는 언어별로 갱신한다. 사진(place_images)은 같은 경로가 없을 때만 넣는다.
-- 사진 경로는 "/api/v1/media/" 뒤 부분만 저장한다 (예: "places/1.jpg"). 백엔드가 주소로 바꾼다.
+- thumbnail_path, 해설의 title·source·audio_path는 건드리지 않는다 (나중에 채운 값을 지우지 않게).
 
 사용: DATABASE_URL 환경변수를 설정한 뒤
     python scripts/seed_reference_data.py --dry-run   (끝에서 취소, 시험만)
@@ -70,32 +68,6 @@ VALUES (%s, %s, %s)
 ON CONFLICT (place_id, language) DO UPDATE SET content = EXCLUDED.content
 """
 
-UPSERT_OPERATING = """
-INSERT INTO place_operating_info (
-    place_id, language, always_open, open_time, close_time, closed_weekdays,
-    opening_hours, closed_days, last_admission, admission_fee, reservation, source_url
-)
-VALUES (%s, %s, %s, %s::time, %s::time, %s, %s, %s, %s, %s, %s, %s)
-ON CONFLICT (place_id, language) DO UPDATE SET
-    always_open = EXCLUDED.always_open,
-    open_time = EXCLUDED.open_time,
-    close_time = EXCLUDED.close_time,
-    closed_weekdays = EXCLUDED.closed_weekdays,
-    opening_hours = EXCLUDED.opening_hours,
-    closed_days = EXCLUDED.closed_days,
-    last_admission = EXCLUDED.last_admission,
-    admission_fee = EXCLUDED.admission_fee,
-    reservation = EXCLUDED.reservation,
-    source_url = EXCLUDED.source_url,
-    fetched_at = now()
-"""
-
-INSERT_IMAGE = """
-INSERT INTO place_images (place_id, blob_path, author, license, license_url, source, sort_order)
-VALUES (%s, %s, %s, %s, %s, %s, %s)
-ON CONFLICT (blob_path) DO NOTHING
-"""
-
 UPSERT_COURSE = """
 INSERT INTO courses (
     course_id, course_group, title_ko, title_en, subtitle_ko, subtitle_en, description_ko, description_en
@@ -117,8 +89,6 @@ COUNT_TABLES = (
     "places",
     "place_categories",
     "place_scripts",
-    "place_operating_info",
-    "place_images",
     "courses",
     "course_items",
     "course_categories",
@@ -134,16 +104,6 @@ def tour_pair(tour, lang):
     """{"ko": ["콘텐츠 번호", "콘텐츠 종류"]} → (번호, 종류). 없으면 (None, None)"""
     value = (tour or {}).get(lang)
     return (value[0], value[1]) if value else (None, None)
-
-
-MEDIA_PREFIX = "/api/v1/media/"
-
-
-def media_path(url):
-    """"/api/v1/media/places/1.jpg" → "places/1.jpg". 다른 주소(전체 주소 등)는 그대로"""
-    if not url:
-        return None
-    return url[len(MEDIA_PREFIX):] if url.startswith(MEDIA_PREFIX) else url
 
 
 def seed_categories(conn, categories, axis_ids):
@@ -208,34 +168,6 @@ def seed_places(conn, places):
         for lang, script in (p.get("scripts") or {}).items():
             conn.execute(UPSERT_SCRIPT, (p["id"], lang, script["content"]))
 
-    for p in places:
-        thumbnail = media_path(p.get("thumbnail_url"))
-        if thumbnail:
-            conn.execute(
-                "UPDATE places SET thumbnail_path = %s WHERE place_id = %s AND thumbnail_path IS NULL",
-                (thumbnail, p["id"]),
-            )
-        for order, image in enumerate(p.get("images") or []):
-            conn.execute(
-                INSERT_IMAGE,
-                (p["id"], media_path(image["url"]), image.get("author"), image.get("license"),
-                 image.get("license_url"), image.get("source"), order),
-            )
-        op = p.get("operating")
-        if op:
-            for lang in ("ko", "en"):
-                conn.execute(
-                    UPSERT_OPERATING,
-                    (
-                        p["id"], lang, op["always_open"], op.get("open"), op.get("close"),
-                        op.get("closed_weekdays") or [],
-                        pick(op.get("opening_hours"), lang), pick(op.get("closed_days"), lang),
-                        op.get("last_admission"),
-                        pick(op.get("admission_fee"), lang), pick(op.get("reservation"), lang),
-                        op.get("source_url"),
-                    ),
-                )
-
 
 def seed_courses(conn, courses):
     for c in courses:
@@ -252,14 +184,6 @@ def seed_courses(conn, courses):
                 pick(c.get("description"), "en"),
             ),
         )
-
-    for c in courses:
-        thumbnail = media_path(c.get("thumbnail_url"))
-        if thumbnail:
-            conn.execute(
-                "UPDATE courses SET thumbnail_path = %s WHERE course_id = %s AND thumbnail_path IS NULL",
-                (thumbnail, c["id"]),
-            )
 
     course_ids = [c["id"] for c in courses]
     conn.execute("DELETE FROM course_items WHERE course_id = ANY(%s)", (course_ids,))

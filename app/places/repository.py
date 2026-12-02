@@ -1,11 +1,13 @@
 """관광지 데이터 읽기 (repository 층).
 
 기준 데이터(장소·카테고리·코스)는 서버가 켜질 때 한 번 읽어 메모리에 둔다. 읽는 곳은 두 가지:
-- 기본: app/places/data/places.json (로컬 개발, 테스트)
-- STORAGE=db: DB 테이블 places, place_categories, place_images, place_scripts, place_operating_info,
-  categories(+axes), courses, course_items, course_categories. scripts/seed_reference_data.py가 넣는다.
-  DB 줄을 places.json과 같은 모양으로 바꾼 뒤 같은 PlaceRepository에 넣으므로 service와 router는 어느 쪽인지 모른다.
-  시드를 다시 넣으면 서버를 다시 켜야(새 리비전) 반영된다.
+- STORAGE=db (배포): DB 테이블만 읽는다. places, place_categories, place_images, place_scripts, place_operating_info,
+  categories(+axes), courses, course_items, course_categories. 진짜 데이터는 데이터·인프라 담당이 넣는다.
+  화면에 영업 시간·사진이 나오려면 place_operating_info, place_images, thumbnail_path도 채워야 한다.
+  데이터를 다시 넣으면 서버를 다시 켜야(새 리비전) 반영된다.
+- 기본 (테스트·로컬 개발): app/places/data/places.json. 장소 10개짜리 예시 데이터로, 배포에서는 쓰지 않는다.
+DB 줄을 places.json과 같은 모양으로 바꾼 뒤 같은 PlaceRepository에 넣으므로 service와 router는 어느 쪽인지 모른다.
+어떤 칸에 무엇을 넣는지는 tests/db/test_place_repository_from_db.py의 insert_reference_data가 보여 준다.
 
 DB 사진 경로(thumbnail_path, place_images.blob_path, place_scripts.audio_path) → 주소:
   "http..."나 "/"로 시작하면 그대로, 아니면 "/api/v1/media/" 뒤에 붙인다 (예: "places/1.jpg").
