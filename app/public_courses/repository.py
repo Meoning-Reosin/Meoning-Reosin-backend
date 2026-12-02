@@ -40,6 +40,14 @@ class CourseBookmarkRepository:
     def is_bookmarked(self, user_id: int, itinerary_id: int) -> bool:
         return (user_id, itinerary_id) in self._items
 
+    def counts_since(self, since: datetime) -> dict[int, int]:
+        """since 이후에 받은 찜 수를 코스(일정 번호)별로. 찜이 없는 코스는 빠진다 (기간별 순위용)."""
+        counts: dict[int, int] = {}
+        for (_, iid), created in list(self._items.items()):
+            if created >= since:
+                counts[iid] = counts.get(iid, 0) + 1
+        return counts
+
     def list_itinerary_ids(self, user_id: int) -> list[int]:
         """이 회원이 찜한 코스(일정 번호). 최근에 찜한 것부터."""
         return [iid for (uid, iid) in reversed(self._items) if uid == user_id]
@@ -80,6 +88,16 @@ class PostgresCourseBookmarkRepository:
                 text("SELECT count(*) FROM course_bookmarks WHERE itinerary_id = :itinerary_id"),
                 {"itinerary_id": itinerary_id},
             ).scalar_one()
+
+    def counts_since(self, since: datetime) -> dict[int, int]:
+        with self.engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT itinerary_id, count(*) FROM course_bookmarks WHERE created_at >= :since GROUP BY itinerary_id"
+                ),
+                {"since": since},
+            )
+            return {key: count for key, count in rows}
 
     def is_bookmarked(self, user_id: int, itinerary_id: int) -> bool:
         with self.engine.connect() as conn:

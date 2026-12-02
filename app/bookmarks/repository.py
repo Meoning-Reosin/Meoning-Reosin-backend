@@ -53,6 +53,14 @@ class BookmarkRepository:
     def is_bookmarked(self, user_id: int, place_id: int) -> bool:
         return (user_id, place_id) in self._items
 
+    def counts_since(self, since: datetime) -> dict[int, int]:
+        """since 이후에 받은 찜 수를 장소별로. 찜이 없는 장소는 빠진다 (인기 순위용)."""
+        counts: dict[int, int] = {}
+        for (_, pid), created in list(self._items.items()):
+            if created >= since:
+                counts[pid] = counts.get(pid, 0) + 1
+        return counts
+
     def delete_user(self, user_id: int) -> None:
         """회원 탈퇴 때 그 회원의 찜을 모두 지운다."""
         with self._lock:
@@ -99,6 +107,14 @@ class PostgresBookmarkRepository:
     def count(self, place_id: int) -> int:
         with self.engine.connect() as conn:
             return conn.execute(text("SELECT count(*) FROM bookmarks WHERE place_id = :p"), {"p": place_id}).scalar_one()
+
+    def counts_since(self, since: datetime) -> dict[int, int]:
+        with self.engine.connect() as conn:
+            rows = conn.execute(
+                text("SELECT place_id, count(*) FROM bookmarks WHERE created_at >= :since GROUP BY place_id"),
+                {"since": since},
+            )
+            return {key: count for key, count in rows}
 
     def is_bookmarked(self, user_id: int, place_id: int) -> bool:
         with self.engine.connect() as conn:

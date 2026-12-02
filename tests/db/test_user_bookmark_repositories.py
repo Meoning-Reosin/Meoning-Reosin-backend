@@ -153,6 +153,33 @@ def test_bookmarks(stores):
     assert bookmarks.count(3) == 1
 
 
+def _backdate_place_bookmark(bookmarks, user_id, place_id, when):
+    """찜한 시각을 과거로 돌린다 (기간별 집계 시험용)."""
+    if isinstance(bookmarks, BookmarkRepository):
+        bookmarks._items[(user_id, place_id)] = when
+    else:
+        with bookmarks.engine.begin() as conn:
+            conn.execute(
+                text("UPDATE bookmarks SET created_at = :w WHERE user_id = :u AND place_id = :p"),
+                {"w": when, "u": user_id, "p": place_id},
+            )
+
+
+def test_bookmark_counts_since(stores):
+    users, bookmarks = stores
+    me = make_user(users)
+    other = make_user(users, pid="g-2", email="b@example.com")
+    bookmarks.add(me.id, 3)
+    bookmarks.add(other.id, 3)
+    bookmarks.add(me.id, 5)
+    now = datetime.now(UTC)
+    _backdate_place_bookmark(bookmarks, me.id, 5, now - timedelta(days=10))  # 열흘 전 찜
+
+    assert bookmarks.counts_since(now - timedelta(days=7)) == {3: 2}  # 5는 기간 밖이라 빠짐
+    assert bookmarks.counts_since(now - timedelta(days=30)) == {3: 2, 5: 1}
+    assert bookmarks.counts_since(now + timedelta(minutes=1)) == {}
+
+
 # ---------------------------------------------------------------- DB에서만 확인할 것
 
 

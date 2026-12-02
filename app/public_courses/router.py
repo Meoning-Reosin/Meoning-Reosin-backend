@@ -61,9 +61,19 @@ def unpublish(itinerary_id: int, user: CurrentUser, service: Service):
 
 # --- 53·54. 목록 / 상세 ---
 @router.get("", response_model=schemas.PublicCourseListResponse)
-def list_public_courses(service: Service, lang: Lang, user: OptionalUser, page: Page = 1, size: Size = 20):
-    """찜 수가 많은 순, 같으면 최근에 공개한 순."""
-    return service.list_courses(user.id if user else None, lang=lang, page=page, size=size)
+def list_public_courses(
+    service: Service,
+    lang: Lang,
+    user: OptionalUser,
+    page: Page = 1,
+    size: Size = 20,
+    period: Annotated[
+        schemas.RankingPeriod | None,
+        Query(description="daily / weekly / monthly: 최근 1·7·30일 동안 받은 찜 수가 많은 순 (홈 TOP 10). 안 보내면 전체 찜 순"),
+    ] = None,
+):
+    """찜 수가 많은 순, 같으면 최근에 공개한 순. period를 보내면 그 기간의 찜 수 순."""
+    return service.list_courses(user.id if user else None, lang=lang, page=page, size=size, period=period)
 
 
 @router.get("/{course_id}", response_model=schemas.PublicCourseDetail)

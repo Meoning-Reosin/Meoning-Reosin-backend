@@ -9,7 +9,7 @@
 """
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from app.core.errors import AppError
@@ -19,10 +19,14 @@ from app.external.tour import TourApi
 from app.places import errors as _errors  # noqa: F401  오류 코드 등록
 from app.places import schemas
 from app.places.bookmark_reader import BookmarkReader
+from app.places.ranking_reader import EmptyRankingReader, PlaceRankingReader
 from app.places.repository import Course, Place, PlaceRepository, pick
 
 KST = ZoneInfo("Asia/Seoul")
 TOUR_SOURCE = {"ko": "한국관광공사 TourAPI", "en": "Korea Tourism Organization TourAPI"}
+
+
+RECENT_BOOKMARK_DAYS = 7  # 관광지 탭 '지금 인기' = 최근 며칠 동안 받은 찜 수
 
 
 def _now_kst() -> datetime:
@@ -37,12 +41,14 @@ class PlaceService:
         clock: Callable[[], datetime] = _now_kst,  # 테스트에서 "지금"을 정해 넣을 수 있게
         tour: TourApi | None = None,  # 운영 정보 (없으면 임시 데이터)
         odii: OdiiApi | None = None,  # 해설 대본·음원 (없으면 임시 대본)
+        ranking: PlaceRankingReader | None = None,  # 인기 순위 집계 (없으면 모두 0)
     ) -> None:
         self.repo = repo
         self.bookmarks = bookmarks
         self.clock = clock
         self.tour = tour
         self.odii = odii
+        self.ranking = ranking or EmptyRankingReader()
 
     # ------------------------------------------------------------------
     # 11. 관광지 목록·검색
@@ -68,7 +74,9 @@ class PlaceService:
             raise AppError("LOCATION_REQUIRED")
 
         places = [p for p in self.repo.list_places() if self._matches(p, q, category_id, group)]
-        cards = [self._card(p, lang, user_id, lat, lng) for p in places]
+        now = self.clock()
+        stats = self._ranking_stats(now)
+        cards = [self._card(p, lang, user_id, lat, lng, stats) for p in places]
 
         if sort == "distance":
             cards.sort(key=lambda c: (c.distance_m, c.place_id))
@@ -79,8 +87,14 @@ class PlaceService:
 
         start = (page - 1) * size
         return schemas.PlaceListResponse(
-            items=cards[start : start + size], sort=sort, page=page, size=size, total=len(cards)
+            items=cards[start : start + size], sort=sort, page=page, size=size, total=len(cards),
+            ranking_updated_at=now,
         )
+
+    def _ranking_stats(self, now: datetime) -> tuple[dict[int, int], dict[int, int]]:
+        """(최근 찜 수, 담긴 일정 수). 목록 한 번에 한 번만 센다 (장소마다 따로 세지 않게)."""
+        since = now - timedelta(days=RECENT_BOOKMARK_DAYS)
+        return self.ranking.recent_bookmark_counts(since), self.ranking.itinerary_counts()
 
     def _matches(self, place: Place, q: str | None, category_id: int | None, group: str | None) -> bool:
         if q:
@@ -98,8 +112,15 @@ class PlaceService:
         return True
 
     def _card(
-        self, place: Place, lang: str, user_id: int | None, lat: float | None, lng: float | None
+        self,
+        place: Place,
+        lang: str,
+        user_id: int | None,
+        lat: float | None,
+        lng: float | None,
+        stats: tuple[dict[int, int], dict[int, int]],
     ) -> schemas.PlaceCard:
+        recent, in_itineraries = stats
         dist = distance_m(lat, lng, place.lat, place.lng) if lat is not None and lng is not None else None
         return schemas.PlaceCard(
             place_id=place.id,
@@ -113,6 +134,8 @@ class PlaceService:
             distance_m=dist,
             walk_minutes=walk_minutes(dist) if dist is not None else None,
             bookmark_count=self.bookmarks.count(place.id),
+            recent_bookmark_count=recent.get(place.id, 0),
+            saved_course_count=in_itineraries.get(place.id, 0),
             is_bookmarked=self._is_bookmarked(user_id, place.id),
             expected_visit_minutes=place.expected_visit_minutes,
             categories=self._category_briefs(place, lang),
@@ -124,7 +147,8 @@ class PlaceService:
         없는 장소 번호는 건너뛴다 (예: 찜한 뒤 장소 데이터에서 빠진 경우).
         """
         places = [p for pid in place_ids if (p := self.repo.get_place(pid)) is not None]
-        return [self._card(p, lang, user_id, None, None) for p in places]
+        stats = self._ranking_stats(self.clock())
+        return [self._card(p, lang, user_id, None, None, stats) for p in places]
 
     def ensure_place_exists(self, place_id: int) -> None:
         """없는 장소면 PLACE_NOT_FOUND."""

@@ -3,7 +3,10 @@
 DB 쪽은 TEST_DATABASE_URL이 있을 때만 돈다 (tests/db/conftest.py).
 """
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
+from sqlalchemy import text
 
 from app.auth.repository import PostgresUserRepository, UserRepository
 from app.core.token_cipher import TokenCipher
@@ -76,3 +79,26 @@ def test_db_deleting_course_or_user_removes_bookmarks(clean_db):
 
     users.delete(me.id)  # 탈퇴하면 그 회원의 찜도 사라짐
     assert bookmarks.count(keep.id) == 0
+
+
+def test_course_bookmark_counts_since(stores):
+    users, itineraries, bookmarks = stores
+    owner, me, other = make_user(users, "owner"), make_user(users, "me"), make_user(users, "other")
+    first = itineraries.create(owner.id, "정동 코스", None)
+    second = itineraries.create(owner.id, "북촌 코스", None)
+    bookmarks.add(me.id, first.id)
+    bookmarks.add(other.id, first.id)
+    bookmarks.add(me.id, second.id)
+    now = datetime.now(UTC)
+    old = now - timedelta(days=3)  # 사흘 전 찜: 주간에는 들고 일간에는 빠짐
+    if isinstance(bookmarks, CourseBookmarkRepository):
+        bookmarks._items[(me.id, second.id)] = old
+    else:
+        with bookmarks.engine.begin() as conn:
+            conn.execute(
+                text("UPDATE course_bookmarks SET created_at = :w WHERE user_id = :u AND itinerary_id = :i"),
+                {"w": old, "u": me.id, "i": second.id},
+            )
+
+    assert bookmarks.counts_since(now - timedelta(days=1)) == {first.id: 2}
+    assert bookmarks.counts_since(now - timedelta(days=7)) == {first.id: 2, second.id: 1}
