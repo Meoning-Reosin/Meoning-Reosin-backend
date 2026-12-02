@@ -1,8 +1,9 @@
-"""찜 데이터 읽기·쓰기 (repository 층, 임시: 메모리).
+"""찜 데이터 읽기·쓰기 (repository 층).
 
-DB가 준비되기 전까지 찜을 메모리에 둔다. 서버를 다시 켜면 사라진다.
-DB 테이블: bookmarks (user_id, place_id, created_at). (user_id, place_id)는 겹칠 수 없다(UNIQUE).
-DB를 붙일 때는 이 파일의 BookmarkRepository만 DB 버전으로 바꾸고, service와 router는 그대로 둔다.
+- BookmarkRepository: 메모리. 서버를 다시 켜면 사라진다 (기본, 테스트).
+- PostgresBookmarkRepository: DB 테이블 bookmarks (user_id, place_id, created_at). STORAGE=db일 때.
+  (user_id, place_id)가 기본키라 겹칠 수 없다. places에 없는 장소 번호는 넣을 수 없다(FK).
+두 클래스는 함수 이름과 결과가 같아서 service와 router는 어느 쪽인지 모른다.
 
 이 클래스는 관광지 기능이 쓰는 찜 창구(app/places/bookmark_reader.py의 BookmarkReader)도 겸한다.
 count()와 is_bookmarked()가 그 역할이다.
@@ -10,6 +11,11 @@ count()와 is_bookmarked()가 그 역할이다.
 
 import threading
 from datetime import UTC, datetime
+from functools import lru_cache
+
+from sqlalchemy import Engine, text
+
+from app.core.storage import db_engine
 
 
 class BookmarkRepository:
@@ -54,9 +60,71 @@ class BookmarkRepository:
                 del self._items[key]
 
 
+class PostgresBookmarkRepository:
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+
+    def add(self, user_id: int, place_id: int) -> tuple[datetime, bool]:
+        with self.engine.begin() as conn:
+            created = conn.execute(
+                text(
+                    """
+                    INSERT INTO bookmarks (user_id, place_id) VALUES (:u, :p)
+                    ON CONFLICT (user_id, place_id) DO NOTHING
+                    RETURNING created_at
+                    """
+                ),
+                {"u": user_id, "p": place_id},
+            ).scalar()
+            if created is not None:
+                return created, True
+            existing = conn.execute(
+                text("SELECT created_at FROM bookmarks WHERE user_id = :u AND place_id = :p"), {"u": user_id, "p": place_id}
+            ).scalar_one()
+            return existing, False
+
+    def remove(self, user_id: int, place_id: int) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(text("DELETE FROM bookmarks WHERE user_id = :u AND place_id = :p"), {"u": user_id, "p": place_id})
+
+    def list_place_ids(self, user_id: int) -> list[int]:
+        """최근에 찜한 것부터. 요청마다 시각이 달라서 created_at만으로 순서가 정해진다."""
+        with self.engine.connect() as conn:
+            rows = conn.execute(
+                text("SELECT place_id FROM bookmarks WHERE user_id = :u ORDER BY created_at DESC, place_id DESC"),
+                {"u": user_id},
+            )
+            return [place_id for (place_id,) in rows]
+
+    def count(self, place_id: int) -> int:
+        with self.engine.connect() as conn:
+            return conn.execute(text("SELECT count(*) FROM bookmarks WHERE place_id = :p"), {"p": place_id}).scalar_one()
+
+    def is_bookmarked(self, user_id: int, place_id: int) -> bool:
+        with self.engine.connect() as conn:
+            row = conn.execute(
+                text("SELECT 1 FROM bookmarks WHERE user_id = :u AND place_id = :p"), {"u": user_id, "p": place_id}
+            ).first()
+            return row is not None
+
+    def delete_user(self, user_id: int) -> None:
+        """회원 탈퇴 때. users를 지우면 DB 규칙으로도 지워지지만, 탈퇴 순서와 상관없게 직접 지운다."""
+        with self.engine.begin() as conn:
+            conn.execute(text("DELETE FROM bookmarks WHERE user_id = :u"), {"u": user_id})
+
+
 _repository = BookmarkRepository()
 
 
-def get_bookmark_repository() -> BookmarkRepository:
-    """서버 전체가 함께 쓰는 찜 저장소 하나. 테스트에서는 dependency_overrides로 새것을 끼운다."""
-    return _repository
+@lru_cache
+def _postgres_repository(engine: Engine) -> PostgresBookmarkRepository:
+    return PostgresBookmarkRepository(engine)
+
+
+def get_bookmark_repository() -> BookmarkRepository | PostgresBookmarkRepository:
+    """서버 전체가 함께 쓰는 찜 저장소 하나. STORAGE=db면 DB, 아니면 메모리.
+
+    테스트에서는 dependency_overrides로 새것을 끼운다.
+    """
+    engine = db_engine()
+    return _postgres_repository(engine) if engine is not None else _repository

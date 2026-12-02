@@ -1,8 +1,8 @@
-"""회원 데이터 읽기·쓰기 (repository 층, 임시: 메모리).
+"""회원 데이터 읽기·쓰기 (repository 층).
 
-DB가 준비되기 전까지 회원, 동의 기록, 리프레시 토큰을 메모리에 둔다.
-서버를 다시 켜면 모두 사라진다. DB를 붙일 때는 이 파일의 UserRepository를 DB 버전으로 바꾸면 되고,
-service와 router는 그대로 둔다 (users, user_consents, refresh_tokens 테이블).
+- UserRepository: 메모리. 서버를 다시 켜면 모두 사라진다 (기본, 테스트).
+- PostgresUserRepository: DB (users, user_consents, refresh_tokens 테이블). STORAGE=db일 때.
+두 클래스는 함수 이름과 결과가 같아서 service와 router는 어느 쪽인지 모른다.
 
 이 층의 규칙: 저장하고 꺼내기만 한다. 가입 조건, 토큰 발급 같은 판단은 service.py가 한다.
 """
@@ -10,6 +10,13 @@ service와 router는 그대로 둔다 (users, user_consents, refresh_tokens 테�
 import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import lru_cache
+
+from sqlalchemy import Connection, Engine, text
+
+from app.core.config import get_settings
+from app.core.storage import db_engine
+from app.core.token_cipher import TokenCipher
 
 CONSENT_TYPES = ("terms", "privacy", "location", "camera", "photo_training")
 
@@ -145,9 +152,196 @@ class UserRepository:
                 del self._refresh_tokens[jti]
 
 
+# ---------------------------------------------------------------- DB 버전
+
+_USER_COLUMNS = """
+    user_id, provider, provider_user_id, email, nickname, profile_image_url, language,
+    created_at, terms_version, password_hash, oauth_refresh_token
+"""
+# update()로 바꿀 수 있는 칸. 다른 이름이 오면 오류를 낸다 (오타로 조용히 무시되지 않게).
+_UPDATABLE = {"email", "nickname", "profile_image_url", "language", "terms_version", "password_hash", "oauth_refresh_token"}
+
+
+class PostgresUserRepository:
+    """users + user_consents + refresh_tokens.
+
+    - 동의는 user_consents에 항목마다 한 줄. consents_updated_at은 그 줄들의 가장 늦은 updated_at.
+    - oauth_refresh_token은 암호화해서 저장하고, 꺼낼 때 푼다 (TokenCipher).
+    - 리프레시 토큰을 폐기하면 줄을 지우지 않고 revoked_at을 채운다 (언제 끊겼는지 남김).
+    - 회원을 지우면 동의·토큰·찜 등은 DB 규칙(ON DELETE CASCADE)으로 같이 지워진다.
+    """
+
+    def __init__(self, engine: Engine, cipher: TokenCipher) -> None:
+        self.engine = engine
+        self.cipher = cipher
+
+    # --- 읽기 ---
+    def _load(self, conn: Connection, where: str, params: dict) -> User | None:
+        row = conn.execute(text(f"SELECT {_USER_COLUMNS} FROM users WHERE {where}"), params).mappings().first()
+        if row is None:
+            return None
+        consent_rows = conn.execute(
+            text("SELECT consent_type, agreed, updated_at FROM user_consents WHERE user_id = :id"), {"id": row["user_id"]}
+        ).all()
+        return User(
+            id=row["user_id"],
+            provider=row["provider"],
+            provider_user_id=row["provider_user_id"],
+            email=row["email"],
+            nickname=row["nickname"],
+            profile_image_url=row["profile_image_url"],
+            language=row["language"],
+            created_at=row["created_at"],
+            consents={c.consent_type: c.agreed for c in consent_rows},
+            terms_version=row["terms_version"],
+            consents_updated_at=max((c.updated_at for c in consent_rows), default=None),
+            password_hash=row["password_hash"],
+            oauth_refresh_token=self.cipher.decrypt(row["oauth_refresh_token"]),
+        )
+
+    def get(self, user_id: int) -> User | None:
+        with self.engine.connect() as conn:
+            return self._load(conn, "user_id = :id", {"id": user_id})
+
+    def get_by_provider(self, provider: str, provider_user_id: str) -> User | None:
+        with self.engine.connect() as conn:
+            return self._load(conn, "provider = :p AND provider_user_id = :pid", {"p": provider, "pid": provider_user_id})
+
+    def get_by_email(self, email: str) -> User | None:
+        """이메일이 같은 회원 (대소문자 무시). DB의 lower(email) UNIQUE 인덱스를 탄다."""
+        with self.engine.connect() as conn:
+            return self._load(conn, "lower(email) = lower(:email)", {"email": email.strip()})
+
+    # --- 쓰기 ---
+    def create(
+        self,
+        *,
+        provider: str,
+        provider_user_id: str,
+        email: str | None,
+        nickname: str,
+        profile_image_url: str | None,
+        language: str,
+        consents: dict[str, bool],
+        terms_version: str,
+        password_hash: str | None = None,
+        oauth_refresh_token: str | None = None,
+    ) -> User:
+        """가입. 같은 (provider, provider_user_id)가 이미 있으면 그 회원을 돌려준다 (메모리 버전과 같음)."""
+        with self.engine.begin() as conn:
+            user_id = conn.execute(
+                text(
+                    """
+                    INSERT INTO users (provider, provider_user_id, email, nickname, profile_image_url, language,
+                                       terms_version, password_hash, oauth_refresh_token)
+                    VALUES (:provider, :pid, :email, :nickname, :picture, :language, :terms, :pw, :oauth)
+                    ON CONFLICT (provider, provider_user_id) DO NOTHING
+                    RETURNING user_id
+                    """
+                ),
+                {
+                    "provider": provider,
+                    "pid": provider_user_id,
+                    "email": email,
+                    "nickname": nickname,
+                    "picture": profile_image_url,
+                    "language": language,
+                    "terms": terms_version,
+                    "pw": password_hash,
+                    "oauth": self.cipher.encrypt(oauth_refresh_token),
+                },
+            ).scalar()
+            if user_id is not None:
+                self._upsert_consents(conn, user_id, consents)
+                return self._load(conn, "user_id = :id", {"id": user_id})
+            return self._load(conn, "provider = :p AND provider_user_id = :pid", {"p": provider, "pid": provider_user_id})
+
+    def update(self, user_id: int, **changes) -> User | None:
+        unknown = set(changes) - _UPDATABLE
+        if unknown:
+            raise ValueError(f"바꿀 수 없는 칸: {sorted(unknown)}")
+        with self.engine.begin() as conn:
+            if changes:
+                params = dict(changes, id=user_id)
+                if "oauth_refresh_token" in params:
+                    params["oauth_refresh_token"] = self.cipher.encrypt(params["oauth_refresh_token"])
+                sets = ", ".join(f"{key} = :{key}" for key in changes)
+                conn.execute(text(f"UPDATE users SET {sets}, updated_at = now() WHERE user_id = :id"), params)
+            return self._load(conn, "user_id = :id", {"id": user_id})
+
+    def update_consents(self, user_id: int, changes: dict[str, bool]) -> User | None:
+        with self.engine.begin() as conn:
+            if conn.execute(text("SELECT 1 FROM users WHERE user_id = :id"), {"id": user_id}).first() is None:
+                return None
+            self._upsert_consents(conn, user_id, changes)
+            return self._load(conn, "user_id = :id", {"id": user_id})
+
+    @staticmethod
+    def _upsert_consents(conn: Connection, user_id: int, consents: dict[str, bool]) -> None:
+        for consent_type, agreed in consents.items():
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO user_consents (user_id, consent_type, agreed) VALUES (:id, :type, :agreed)
+                    ON CONFLICT (user_id, consent_type) DO UPDATE SET agreed = EXCLUDED.agreed, updated_at = now()
+                    """
+                ),
+                {"id": user_id, "type": consent_type, "agreed": agreed},
+            )
+
+    def delete(self, user_id: int) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(text("DELETE FROM users WHERE user_id = :id"), {"id": user_id})
+
+    # --- 리프레시 토큰 ---
+    def save_refresh_token(self, jti: str, user_id: int, expires_at: datetime) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO refresh_tokens (jti, user_id, expires_at) VALUES (:jti, :id, :exp) ON CONFLICT (jti) DO NOTHING"
+                ),
+                {"jti": jti, "id": user_id, "exp": expires_at},
+            )
+
+    def is_refresh_token_active(self, jti: str, user_id: int) -> bool:
+        with self.engine.connect() as conn:
+            row = conn.execute(
+                text(
+                    """
+                    SELECT 1 FROM refresh_tokens
+                    WHERE jti = :jti AND user_id = :id AND revoked_at IS NULL AND expires_at > now()
+                    """
+                ),
+                {"jti": jti, "id": user_id},
+            ).first()
+            return row is not None
+
+    def revoke_refresh_token(self, jti: str) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(
+                text("UPDATE refresh_tokens SET revoked_at = now() WHERE jti = :jti AND revoked_at IS NULL"), {"jti": jti}
+            )
+
+    def revoke_all_refresh_tokens(self, user_id: int) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(
+                text("UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = :id AND revoked_at IS NULL"),
+                {"id": user_id},
+            )
+
+
 _repository = UserRepository()
 
 
-def get_user_repository() -> UserRepository:
-    """서버 전체가 함께 쓰는 저장소 하나. 테스트에서는 dependency_overrides로 새것을 끼운다."""
-    return _repository
+@lru_cache
+def _postgres_repository(engine: Engine) -> PostgresUserRepository:
+    return PostgresUserRepository(engine, TokenCipher(get_settings().oauth_token_key))
+
+
+def get_user_repository() -> UserRepository | PostgresUserRepository:
+    """서버 전체가 함께 쓰는 저장소 하나. STORAGE=db면 DB, 아니면 메모리.
+
+    테스트에서는 dependency_overrides로 새것을 끼운다.
+    """
+    engine = db_engine()
+    return _postgres_repository(engine) if engine is not None else _repository
