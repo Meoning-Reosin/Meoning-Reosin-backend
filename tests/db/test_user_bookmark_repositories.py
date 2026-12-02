@@ -6,12 +6,14 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from cryptography.fernet import Fernet
 from sqlalchemy import text
 
 from app.auth.repository import PostgresUserRepository, UserRepository
 from app.bookmarks.repository import BookmarkRepository, PostgresBookmarkRepository
 from app.core.token_cipher import TokenCipher
 
+TEST_KEY = Fernet.generate_key().decode()
 ALL_AGREED = {"terms": True, "privacy": True, "location": True, "camera": False, "photo_training": False}
 
 
@@ -19,7 +21,7 @@ ALL_AGREED = {"terms": True, "privacy": True, "location": True, "camera": False,
 def users(request):
     if request.param == "memory":
         return UserRepository()
-    return PostgresUserRepository(request.getfixturevalue("clean_db"), TokenCipher("test-key"))
+    return PostgresUserRepository(request.getfixturevalue("clean_db"), TokenCipher(TEST_KEY))
 
 
 @pytest.fixture(params=["memory", "db"])
@@ -28,7 +30,7 @@ def stores(request):
     if request.param == "memory":
         return UserRepository(), BookmarkRepository()
     engine = request.getfixturevalue("clean_db")
-    return PostgresUserRepository(engine, TokenCipher("test-key")), PostgresBookmarkRepository(engine)
+    return PostgresUserRepository(engine, TokenCipher(TEST_KEY)), PostgresBookmarkRepository(engine)
 
 
 def make_user(repo, provider="google", pid="g-1", email="A@Example.com", **extra):
@@ -155,7 +157,7 @@ def test_bookmarks(stores):
 
 
 def test_db_stores_oauth_token_encrypted(clean_db):
-    users = PostgresUserRepository(clean_db, TokenCipher("test-key"))
+    users = PostgresUserRepository(clean_db, TokenCipher(TEST_KEY))
     user = make_user(users, provider="naver", pid="n-1", email=None, oauth_refresh_token="naver-refresh")
     with clean_db.connect() as conn:
         stored = conn.execute(text("SELECT oauth_refresh_token FROM users WHERE user_id = :id"), {"id": user.id}).scalar()
@@ -169,7 +171,7 @@ def test_db_stores_oauth_token_encrypted(clean_db):
 
 
 def test_db_deleting_user_removes_their_bookmarks(clean_db):
-    users = PostgresUserRepository(clean_db, TokenCipher("test-key"))
+    users = PostgresUserRepository(clean_db, TokenCipher(TEST_KEY))
     bookmarks = PostgresBookmarkRepository(clean_db)
     user = make_user(users)
     bookmarks.add(user.id, 1)
@@ -178,7 +180,7 @@ def test_db_deleting_user_removes_their_bookmarks(clean_db):
 
 
 def test_db_update_rejects_unknown_column(clean_db):
-    users = PostgresUserRepository(clean_db, TokenCipher("test-key"))
+    users = PostgresUserRepository(clean_db, TokenCipher(TEST_KEY))
     user = make_user(users)
     with pytest.raises(ValueError):
         users.update(user.id, provider="kakao")
