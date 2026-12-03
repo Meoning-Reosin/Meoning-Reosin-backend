@@ -26,7 +26,6 @@ from app.core.db import get_engine
 from app.core.geo import distance_m
 from app.places.repository import PlaceRepository, get_place_repository
 from app.recognitions import config
-from app.recognitions.image_type import detect_image_type
 from app.recognitions.references import PostgresReferenceVectors, ReferenceVectors
 from app.recognitions.vision import AzureVisionClient, VisionError
 
@@ -41,10 +40,6 @@ class Prediction:
 
 class RecognitionUnavailable(Exception):
     """인식 서비스(Azure·DB)를 지금 쓸 수 없음 → 503, 잠시 후 다시"""
-
-
-class UnsupportedForRecognition(Exception):
-    """인식기가 받지 않는 사진 형식 (Azure는 HEIC를 받지 않음) → 415"""
 
 
 class Recognizer(Protocol):
@@ -74,9 +69,6 @@ class AzureVisionRecognizer:
         self.vision = vision
 
     def predict(self, image: bytes, lat: float | None, lng: float | None) -> list[Prediction]:
-        if detect_image_type(image) == "heic":
-            raise UnsupportedForRecognition("heic")
-
         # 1. 후보 장소 (근처에 우리 장소가 없으면 Azure를 부르지 않는다)
         candidates = nearby_place_ids(lat, lng, self.places, config.RADIUS_M)
         if not candidates:

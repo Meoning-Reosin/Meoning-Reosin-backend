@@ -20,6 +20,7 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Cookie, Depends, File, Query, Response, UploadFile, status
 from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.concurrency import run_in_threadpool
 
 from app.auth.email_codes import EmailCodeRepository, get_email_code_repository
 from app.auth.email_service import EmailAuthService
@@ -48,6 +49,7 @@ from app.itineraries.repository import ItineraryRepository, get_itinerary_reposi
 from app.itineraries.members import MemberRepository, get_member_repository
 from app.notifications.repository import NotificationRepository, get_notification_repository
 from app.recognitions import errors as _recognition_errors  # noqa: F401  EMPTY_FILE 등록
+from app.recognitions.convert import ImageConvertError, heic_to_jpeg
 from app.recognitions.image_type import detect_image_type
 from app.recognitions.repository import RecognitionLogRepository, get_recognition_log_repository
 from app.public_courses.repository import CourseBookmarkRepository, get_course_bookmark_repository
@@ -368,7 +370,7 @@ async def put_profile_image(
     user: CurrentUser,
     service: ServiceDep,
     storage: ProfileStorageDep,
-    image: Annotated[UploadFile, File(description="jpeg / png / webp, 5MB까지")],
+    image: Annotated[UploadFile, File(description="jpeg / png / webp / heic(JPEG로 바꿔 저장), 5MB까지")],
 ):
     """프로필 사진 바꾸기 (API 41). 저장하고 새 사진 주소가 담긴 내 정보를 돌려준다. 예전 사진은 지운다."""
     data = await image.read(MAX_BYTES + 1)
@@ -376,6 +378,11 @@ async def put_profile_image(
         raise AppError("EMPTY_FILE")
     if len(data) > MAX_BYTES:
         raise AppError("PROFILE_IMAGE_TOO_LARGE")
+    # 아이폰 HEIC는 브라우저가 보여 주지 못하므로 JPEG로 바꿔 저장한다 (오래 걸려서 스레드에서)
+    try:
+        data = await run_in_threadpool(heic_to_jpeg, data)
+    except ImageConvertError as e:
+        raise AppError("PROFILE_IMAGE_UNSUPPORTED") from e
     kind = detect_image_type(data)
     if kind not in ALLOWED_TYPES:
         raise AppError("PROFILE_IMAGE_UNSUPPORTED")
