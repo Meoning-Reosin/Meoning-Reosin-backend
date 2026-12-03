@@ -80,6 +80,8 @@ class Settings(BaseSettings):
     # 비속어 검사 모델 서버 주소 (ML 파트, app/moderation). 비어 있으면 금칙어 목록만으로 검사한다.
     # 예: http://127.0.0.1:8100/moderate  POST {"text": "..."} → {"blocked", "labels", "score", "model_version"}
     moderation_url: str = ""
+    azure_storage_account_url: str = ""
+    azure_storage_container: str = "curated"
 
     @property
     def vision_configured(self) -> bool:

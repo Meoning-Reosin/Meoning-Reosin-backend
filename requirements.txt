@@ -45,3 +45,6 @@ Mako==1.4.3
 MarkupSafe==3.0.4
 # SQLAlchemy에서 vector 타입 쓰기
 pgvector==0.5.1
+
+azure-identity==1.27.1
+azure-storage-blob==12.31.1
