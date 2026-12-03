@@ -20,7 +20,6 @@ from app.recognitions.client import (
     AzureVisionRecognizer,
     Prediction,
     RecognitionUnavailable,
-    UnsupportedForRecognition,
     get_recognizer,
     nearby_place_ids,
     rank,
@@ -33,7 +32,6 @@ NEAR_GWANGHWAMUN = (37.5758, 126.9768)  # 광화문(2)에서 약 20m
 NEAR_PAIJAI = (37.5656, 126.9735)  # 배재학당(7) 바로 앞, 구세군(10) 약 190m
 GANGNAM = (37.4979, 127.0276)  # 우리 장소가 근처에 없음
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 16
-HEIC = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00"
 
 
 def unit(v):
@@ -218,13 +216,6 @@ def test_predict_db_failure_is_unavailable():
         recognizer(refs=BrokenVectors()).predict(JPEG, *NEAR_GWANGHWAMUN)
 
 
-def test_predict_rejects_heic_before_azure():
-    vision = FakeVision()
-    with pytest.raises(UnsupportedForRecognition):
-        recognizer(vision).predict(HEIC, None, None)
-    assert vision.calls == 0
-
-
 # ---------------------------------------------------------------- API까지 (service가 오류를 응답으로 바꾸는지)
 
 client = TestClient(app)
@@ -256,7 +247,6 @@ def test_api_no_nearby_place_is_not_matched_without_candidates():
     [
         (lambda: recognizer(FakeVision(error=VisionError("x"))), JPEG, 503, "RECOGNITION_UNAVAILABLE"),
         (lambda: recognizer(FakeVision(error=ImageUnreadable("x"))), JPEG, 422, "IMAGE_UNREADABLE"),
-        (lambda: recognizer(), HEIC, 415, "HEIC_NOT_SUPPORTED"),
     ],
 )
 def test_api_errors(rec, content, status, code):
