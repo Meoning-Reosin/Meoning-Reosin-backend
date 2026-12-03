@@ -19,6 +19,7 @@ from app.external.seoul import SeoulOpenApi
 from app.external.tmap import TmapApi
 from app.external.tour import TourApi
 from app.main import app
+from app.moderation.client import WordListModerator, get_moderator
 from app.notifications.repository import NotificationRepository, get_notification_repository
 from app.places.repository import get_place_repository
 from app.recognitions.client import StubRecognizer, get_recognizer
@@ -38,6 +39,8 @@ def _no_real_external_apis():
     app.dependency_overrides[get_axis_scorer] = lambda: CategoryAxisScorer(get_place_repository())
     # 연결 설명도 같다: Azure OpenAI 키·DATABASE_URL이 있어도 진짜 LLM·문단 DB를 부르지 않게 템플릿 설명(None)을 끼운다
     app.dependency_overrides[get_explainer] = lambda: None
+    # 비속어 검사도 같다: .env에 MODERATION_URL이 있어도 모델 서버를 부르지 않고 금칙어 목록만 쓴다
+    app.dependency_overrides[get_moderator] = lambda: WordListModerator()
     notifications = NotificationRepository()  # 테스트마다 빈 알림함
     app.dependency_overrides[get_notification_repository] = lambda: notifications
     yield

@@ -8,6 +8,7 @@ from app.auth.repository import UserRepository
 from app.itineraries.members import MemberRepository, get_accessible, role_of
 from app.itineraries.repository import ItineraryRepository
 from app.messages import schemas
+from app.moderation.client import TextModerator, WordListModerator, check_text
 from app.messages.repository import Message, MessageRepository
 
 FORMER_MEMBER = {"ko": "탈퇴한 사용자", "en": "Former member"}
@@ -20,11 +21,13 @@ class MessageService:
         itineraries: ItineraryRepository,
         members: MemberRepository,
         users: UserRepository,
+        moderator: TextModerator | None = None,
     ) -> None:
         self.messages = messages
         self.itineraries = itineraries
         self.members = members
         self.users = users
+        self.moderator = moderator or WordListModerator()  # 메시지 비속어 검사
 
     # ------------------------------------------------------------------ 50. 대화 목록
     def conversations(self, user_id: int, *, lang: str) -> schemas.ConversationListResponse:
@@ -87,6 +90,7 @@ class MessageService:
     def send_message(self, user_id: int, itinerary_id: int, content: str) -> Message:
         """메시지를 저장하고 저장한 메시지를 그대로 돌려준다 (실시간 알림을 만들 때 씀)."""
         itinerary, _ = get_accessible(self.itineraries, self.members, user_id, itinerary_id)
+        check_text(self.moderator, content, "content")
         return self.messages.add(itinerary.id, user_id, content)
 
     def to_item(self, message: Message, user_id: int, lang: str) -> schemas.MessageItem:

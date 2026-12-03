@@ -77,6 +77,9 @@ class Settings(BaseSettings):
     storage: str = "memory"
     # 카카오·네이버 리프레시 토큰을 DB에 암호화해서 저장할 때 쓰는 Fernet 키(44자, app/core/token_cipher.py). 비거나 틀리면 저장하지 않는다.
     oauth_token_key: str = ""
+    # 비속어 검사 모델 서버 주소 (ML 파트, app/moderation). 비어 있으면 금칙어 목록만으로 검사한다.
+    # 예: http://127.0.0.1:8100/moderate  POST {"text": "..."} → {"blocked", "labels", "score", "model_version"}
+    moderation_url: str = ""
 
     @property
     def vision_configured(self) -> bool:

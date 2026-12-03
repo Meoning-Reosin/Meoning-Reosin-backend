@@ -30,6 +30,7 @@ from app.messages.realtime import (
 )
 from app.messages.repository import MessageRepository, get_message_repository
 from app.messages.service import MessageService
+from app.moderation.client import TextModerator, get_moderator
 from app.notifications.router import Notifications
 from app.notifications.service import safe
 
@@ -42,8 +43,9 @@ def get_message_service(
     itineraries: Annotated[ItineraryRepository, Depends(get_itinerary_repository)],
     members: Annotated[MemberRepository, Depends(get_member_repository)],
     users: Annotated[UserRepository, Depends(get_user_repository)],
+    moderator: Annotated[TextModerator, Depends(get_moderator)],
 ) -> MessageService:
-    return MessageService(messages, itineraries, members, users)
+    return MessageService(messages, itineraries, members, users, moderator)
 
 
 Service = Annotated[MessageService, Depends(get_message_service)]

@@ -19,15 +19,23 @@ from app.itineraries import errors as _errors  # noqa: F401  오류 코드 등�
 from app.itineraries import schemas
 from app.itineraries.members import MemberRepository, Role, get_accessible, role_of
 from app.itineraries.repository import Itinerary, ItineraryRepository
+from app.moderation.client import TextModerator, WordListModerator, check_text
 from app.places import errors as _place_errors  # noqa: F401  PLACE_NOT_FOUND, COURSE_NOT_FOUND 등록
 from app.places.repository import PlaceRepository, pick
 
 
 class ItineraryService:
-    def __init__(self, repo: ItineraryRepository, places: PlaceRepository, members: MemberRepository | None = None) -> None:
+    def __init__(
+        self,
+        repo: ItineraryRepository,
+        places: PlaceRepository,
+        members: MemberRepository | None = None,
+        moderator: TextModerator | None = None,
+    ) -> None:
         self.repo = repo
         self.places = places
         self.members = members or MemberRepository()
+        self.moderator = moderator or WordListModerator()  # 일정 이름·메모 비속어 검사
 
     # ------------------------------------------------------------------ 23. 목록
     def list_itineraries(
@@ -62,6 +70,7 @@ class ItineraryService:
 
     # ------------------------------------------------------------------ 24~27. 만들기·보기·고치기·지우기
     def create(self, user_id: int, title: str, travel_date: date | None, *, lang: str) -> schemas.ItineraryDetail:
+        check_text(self.moderator, title, "title")
         itinerary = self.repo.create(user_id, title, travel_date)
         return self.detail(itinerary, lang=lang, role="owner")
 
@@ -80,6 +89,7 @@ class ItineraryService:
         # 보낸 칸만 바꾼다. title에 null을 보내면 무시(이름은 비울 수 없음), travel_date에 null이면 날짜 지우기.
         changes = {}
         if "title" in body.model_fields_set and body.title is not None:
+            check_text(self.moderator, body.title, "title")
             changes["title"] = body.title
         if "travel_date" in body.model_fields_set:
             changes["travel_date"] = body.travel_date
@@ -98,6 +108,7 @@ class ItineraryService:
             raise AppError("PLACE_NOT_FOUND")
         if any(item.place_id == body.place_id for item in itinerary.items):
             raise AppError("PLACE_ALREADY_IN_ITINERARY")
+        check_text(self.moderator, body.memo, "memo")
         visit_order = len(itinerary.items) + 1  # 맨 뒤 (담기 전에 센다: DB 저장소가 돌려준 일정은 담은 뒤 바뀌지 않음)
         item = self.repo.add_item(itinerary.id, body.place_id, body.memo)
         return schemas.AddPlaceResponse(itinerary_id=itinerary.id, item_id=item.id, visit_order=visit_order)
@@ -114,6 +125,7 @@ class ItineraryService:
         sent = body.model_fields_set
         changes = {}
         if "memo" in sent:
+            check_text(self.moderator, body.memo, "memo")
             changes["memo"] = body.memo  # null이면 메모 지우기
         if "visited" in sent and body.visited is not None:
             # 이미 방문 체크한 항목을 다시 true로 보내도 처음 체크한 시각을 그대로 둔다

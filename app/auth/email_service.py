@@ -27,6 +27,7 @@ from app.auth.repository import User
 from app.auth.schemas import EmailSignupRequest
 from app.auth.service import AuthService, LoginTokens, consents_from
 from app.core.errors import AppError
+from app.moderation.client import check_text
 
 
 def normalize_email(email: str) -> str:
@@ -63,6 +64,7 @@ class EmailAuthService:
             raise AppError("TERMS_REQUIRED")
         if not is_valid_password(body.password):
             raise AppError("WEAK_PASSWORD")
+        check_text(self.auth.moderator, body.nickname, "nickname")
         self.auth.ensure_email_free(email)
         if not self.codes.check("signup", email, body.code):
             raise AppError("EMAIL_CODE_INVALID")
