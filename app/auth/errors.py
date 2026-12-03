@@ -53,7 +53,7 @@ _ERRORS = {
     ),
     "PROFILE_IMAGE_UNSUPPORTED": (
         status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-        {"ko": "jpeg, png, webp 사진만 올릴 수 있습니다.", "en": "Only JPEG, PNG and WebP photos are supported."},
+        {"ko": "jpeg, png, webp, heic 사진만 올릴 수 있습니다.", "en": "Only JPEG, PNG, WebP and HEIC photos are supported."},
     ),
 }
 

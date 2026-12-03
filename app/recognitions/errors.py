@@ -27,13 +27,6 @@ _ERRORS = {
             "en": "Unsupported image type. (jpeg, png, webp, heic)",
         },
     ),
-    "HEIC_NOT_SUPPORTED": (
-        status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-        {
-            "ko": "HEIC 사진은 인식할 수 없어요. JPEG나 PNG 사진으로 다시 시도해 주세요.",
-            "en": "HEIC photos can't be recognized. Please try a JPEG or PNG photo.",
-        },
-    ),
     "IMAGE_UNREADABLE": (
         status.HTTP_422_UNPROCESSABLE_CONTENT,
         {

@@ -7,14 +7,15 @@
   (화면 S11은 후보 대신 검색으로 장소를 고르게 한다).
 - 인식할 때마다 기록을 남기고 그 번호(recognition_id)를 돌려준다. 사용자가 후보를 고르면 기록에 더한다 (API 4).
 - 인식기 오류는 화면이 안내할 수 있는 오류 코드로 바꾼다:
-  Azure·DB 장애 → 503 RECOGNITION_UNAVAILABLE / 읽을 수 없는 사진 → 422 IMAGE_UNREADABLE / HEIC → 415 HEIC_NOT_SUPPORTED
+  Azure·DB 장애 → 503 RECOGNITION_UNAVAILABLE / 읽을 수 없는 사진 → 422 IMAGE_UNREADABLE
+  (HEIC는 router가 JPEG로 바꿔서 넘기므로 여기까지 오지 않는다)
 """
 
 from app.core.errors import AppError
 from app.places import errors as _place_errors  # noqa: F401  PLACE_NOT_FOUND 등록
 from app.places.repository import PlaceRepository, pick
 from app.recognitions import config
-from app.recognitions.client import Recognizer, RecognitionUnavailable, UnsupportedForRecognition
+from app.recognitions.client import Recognizer, RecognitionUnavailable
 from app.recognitions.repository import RecognitionLogRepository
 from app.recognitions.schemas import Candidate, RecognitionResponse, RecognitionStatus
 from app.recognitions.vision import ImageUnreadable
@@ -35,8 +36,6 @@ class RecognitionService:
             raise AppError("RECOGNITION_UNAVAILABLE") from e
         except ImageUnreadable as e:
             raise AppError("IMAGE_UNREADABLE") from e
-        except UnsupportedForRecognition as e:
-            raise AppError("HEIC_NOT_SUPPORTED") from e
         # 장소 데이터에 없는 장소(DB와 장소 데이터가 어긋난 경우)는 뺀다
         predictions = [p for p in raw if self.places.get_place(p.place_id)]
         top = predictions[0] if predictions else None

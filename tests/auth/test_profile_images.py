@@ -11,6 +11,7 @@ from app.auth.repository import UserRepository, get_user_repository
 from app.core.config import Settings, get_settings
 from app.core.security import ACCESS_COOKIE, create_token
 from app.main import app
+from tests.recognitions.test_convert import make_heic
 
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 32
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
@@ -60,9 +61,16 @@ def test_delete_google_photo_only_clears_url(env):
     assert env.client.delete(URL).json()["profile_image_url"] is None
 
 
+def test_heic_is_saved_as_jpeg(env):
+    url = put(env.client, make_heic((800, 600)), name="IMG_0001.HEIC").json()["profile_image_url"]
+    assert url.endswith(".jpg")
+    saved = next(env.dir.iterdir()).read_bytes()
+    assert saved.startswith(b"\xff\xd8\xff")
+
+
 def test_upload_rules(env):
     assert put(env.client, b"").json()["detail"]["code"] == "EMPTY_FILE"
-    r = put(env.client, HEIC)
+    r = put(env.client, HEIC)  # 앞부분만 HEIC이고 열 수 없는 파일
     assert (r.status_code, r.json()["detail"]["code"]) == (415, "PROFILE_IMAGE_UNSUPPORTED")
     r = put(env.client, JPEG + b"\x00" * (5 * 1024 * 1024))
     assert (r.status_code, r.json()["detail"]["code"]) == (413, "PROFILE_IMAGE_TOO_LARGE")
