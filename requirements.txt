@@ -45,6 +45,11 @@ Mako==1.4.3
 MarkupSafe==3.0.4
 # SQLAlchemy에서 vector 타입 쓰기
 pgvector==0.5.1
+
 # 아이폰 사진(HEIC)을 JPEG로 바꾸기 (app/recognitions/convert.py). pillow-heif는 HEIC 해독 라이브러리를 함께 담고 있어 따로 설치할 것이 없다
 pillow==13.0.0
 pillow-heif==1.9.0
+
+# Blob의 장소 사진·음성을 임시 주소로 내보내기 (app/media)
+azure-identity==1.27.1
+azure-storage-blob==12.31.1

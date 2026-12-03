@@ -40,6 +40,8 @@ from app.public_courses.router import router as public_courses_router
 from app.recognitions.router import router as recognitions_router
 from app.recommendations.router import router as recommendations_router
 
+from app.media.router import router as media_router
+
 app = FastAPI(title="워크크 API")
 
 app.add_exception_handler(AppError, app_error_handler)
@@ -91,7 +93,7 @@ app.mount("/api/v1/media/places", StaticFiles(directory=_PLACE_IMAGES), name="pl
 _PROFILE_IMAGES = profile_image_dir()
 _PROFILE_IMAGES.mkdir(parents=True, exist_ok=True)
 app.mount("/api/v1/media/profiles", StaticFiles(directory=_PROFILE_IMAGES), name="profile-images")
-
+app.include_router(media_router)
 
 @app.get("/health")
 def health():
