@@ -27,6 +27,7 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.auth.social import SocialAuthError, SocialClients, SocialOAuthClient
 from app.core.security import TokenError, create_token, decode_token
+from app.moderation.client import TextModerator, WordListModerator, check_text, is_blocked
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,7 @@ class AuthService:
         settings: Settings,
         repo: UserRepository,
         on_account_deleted: Sequence[Callable[[int], None]] = (),
+        moderator: TextModerator | None = None,
     ) -> None:
         """on_account_deleted: 탈퇴할 때 부를 함수 목록. 각 함수는 회원 번호를 받아 그 회원의 데이터를 지운다.
 
@@ -63,6 +65,7 @@ class AuthService:
         self.settings = settings
         self.repo = repo
         self.on_account_deleted = on_account_deleted
+        self.moderator = moderator or WordListModerator()  # 닉네임 비속어 검사
 
     # ------------------------------------------------------------------ Google 로그인
     def start_google_login(self, google: GoogleOAuthClient) -> tuple[str, str]:
@@ -183,6 +186,7 @@ class AuthService:
             raise AppError("SIGNUP_TOKEN_INVALID")
         if not (body.agree_terms and body.agree_privacy):
             raise AppError("TERMS_REQUIRED")
+        check_text(self.moderator, body.nickname, "nickname")  # 직접 고른 닉네임은 막고 다시 입력받는다
         provider = claims.get("provider", "google")
         existing = self.repo.get_by_provider(provider, claims["sub"])
         if existing is None:
@@ -192,7 +196,7 @@ class AuthService:
             provider=provider,
             provider_user_id=claims["sub"],
             email=claims.get("email"),
-            nickname=_choose_nickname(body.nickname, claims),
+            nickname=self._safe_nickname(body.nickname, claims),
             profile_image_url=claims.get("picture"),
             language=body.language,
             consents=consents_from(body),
@@ -239,6 +243,8 @@ class AuthService:
         """닉네임·언어 고치기 (API 10). 보낸 값만 바뀐다."""
         if not changes:
             return user
+        if "nickname" in changes:
+            check_text(self.moderator, changes["nickname"], "nickname")
         return self.repo.update(user.id, **changes) or user
 
     def update_consents(self, user: User, changes: dict[str, bool]) -> User:
@@ -264,6 +270,14 @@ class AuthService:
         for delete_user_data in self.on_account_deleted:
             delete_user_data(user.id)
         self.repo.delete(user.id)
+
+    def _safe_nickname(self, requested: str | None, claims: dict) -> str:
+        """소셜 이름·이메일에서 만든 기본 닉네임이 비속어에 걸리면 '산책자1234' 같은 이름으로 바꾼다.
+        사용자가 고른 이름이 아니므로 가입을 막지 않는다 (나중에 내 정보에서 바꿀 수 있음)."""
+        nickname = _choose_nickname(requested, claims)
+        if is_blocked(self.moderator, nickname):
+            nickname = f"산책자{secrets.randbelow(10000):04d}"
+        return nickname
 
 
 def consents_from(body: SignupRequest) -> dict[str, bool]:

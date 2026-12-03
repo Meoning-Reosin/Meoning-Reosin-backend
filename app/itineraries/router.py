@@ -24,6 +24,7 @@ from app.itineraries import schemas
 from app.itineraries.members import MemberRepository, get_member_repository
 from app.itineraries.repository import ItineraryRepository, get_itinerary_repository
 from app.itineraries.service import ItineraryService
+from app.moderation.client import TextModerator, get_moderator
 from app.notifications.router import Notifications
 from app.notifications.service import safe
 from app.places.repository import PlaceRepository, get_place_repository
@@ -35,8 +36,9 @@ def get_itinerary_service(
     repo: Annotated[ItineraryRepository, Depends(get_itinerary_repository)],
     places: Annotated[PlaceRepository, Depends(get_place_repository)],
     members: Annotated[MemberRepository, Depends(get_member_repository)],
+    moderator: Annotated[TextModerator, Depends(get_moderator)],
 ) -> ItineraryService:
-    return ItineraryService(repo, places, members)
+    return ItineraryService(repo, places, members, moderator)
 
 
 Service = Annotated[ItineraryService, Depends(get_itinerary_service)]

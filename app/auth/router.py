@@ -53,6 +53,7 @@ from app.recognitions.repository import RecognitionLogRepository, get_recognitio
 from app.public_courses.repository import CourseBookmarkRepository, get_course_bookmark_repository
 from app.core.config import Settings, get_settings
 from app.core.deps import CurrentUser
+from app.moderation.client import TextModerator, get_moderator
 from app.core.errors import AppError, error_response, get_language
 from app.core.security import (
     REFRESH_COOKIE,
@@ -83,6 +84,7 @@ def get_auth_service(
     recognition_logs: Annotated[RecognitionLogRepository, Depends(get_recognition_log_repository)],
     profile_images: Annotated[ProfileImageStorage, Depends(get_profile_image_storage)],
     notifications: Annotated[NotificationRepository, Depends(get_notification_repository)],
+    moderator: Annotated[TextModerator, Depends(get_moderator)],
 ) -> AuthService:
     # 탈퇴할 때 함께 지울 다른 기능의 데이터 (Q-33). 일정을 지우면 그 사람의 공개 코스도 사라진다.
     # 다른 사람 일정에 참여한 기록은 지우고, 남긴 메시지는 '탈퇴한 사용자'로 남긴다.
@@ -98,6 +100,7 @@ def get_auth_service(
             profile_images.delete_user,  # 올린 프로필 사진 파일
             notifications.delete_user,  # 받은 알림·알림 설정 (남의 알림 속 내 이름은 '탈퇴한 사용자')
         ],
+        moderator=moderator,
     )
 
 

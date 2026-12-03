@@ -310,3 +310,10 @@ def test_change_password_not_for_social_accounts(env):
 
 def test_change_password_requires_login(env):
     assert env.client.put(URL_CHANGE, json={"current_password": "a", "new_password": "b"}).status_code == 401
+
+
+def test_signup_rejects_inappropriate_nickname(env):
+    response = signup(env, nickname="미친놈")
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == {**response.json()["detail"], "code": "INAPPROPRIATE_TEXT", "field": "nickname"}
