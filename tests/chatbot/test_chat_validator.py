@@ -54,6 +54,7 @@ def test_duplicates_removed_in_order():
 def test_list_numbers_are_not_counted():
     run(answer="1. 사진으로 장소 찾기 2. 가까운 관광지 보기 3) 일정 짜기", evidence_ids=())
     run(answer="할 수 있는 일:\n1. 촬영\n2. 지도", evidence_ids=())
+    run(answer="기능 1로 사진을 찾고, 기능 2로 지도를 보시옵소서.", evidence_ids=())  # 프롬프트 이름표
     with pytest.raises(ValidationFailed, match="없는 숫자"):
         run(answer="1. 환구단은 1900년에 세워졌사옵니다.")  # 목록 번호는 빼도 지어낸 연도는 걸린다
 
@@ -65,6 +66,14 @@ def test_found():
     assert run(answer="모르옵니다.", evidence_ids=()).found is False
     with pytest.raises(ValidationFailed, match="found"):
         run(found="yes")
+
+
+def test_number_from_app_overview_is_allowed():
+    run(answer="장소가 34곳 있사옵니다.", evidence_ids=(), overview="- 등록된 장소: 34곳")
+    with pytest.raises(ValidationFailed, match="없는 숫자"):
+        run(answer="장소가 3곳 있사옵니다.", evidence_ids=(), overview="- 등록된 장소: 34곳")
+    with pytest.raises(ValidationFailed, match="없는 숫자"):
+        run(answer="34시에 여옵니다.", evidence_ids=(), overview="- 등록된 장소: 34곳")  # 개수가 아닌 수는 앱 소개로 통과 안 됨
 
 
 def test_clock_written_differently_is_allowed():

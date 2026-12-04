@@ -11,8 +11,10 @@ LLM이 돌려준 글: {"answer", "found": bool, "evidence_ids": [문단 번호],
 규칙
   1. 답이 글자 수 상한 이내다
   2. 답 안의 숫자(1897년, 09:00, 3층)는 인용한 문단, 쓴 장소 정보, 사용자 질문 중 어딘가에 있다 (설정으로 끌 수 있음)
+     개수("34곳", "3개", "10 places")는 앱 소개(장소 수·지역별 개수)에 있어도 된다
+     "세 곳"처럼 한글로 쓴 수는 확인하지 못한다
      시각은 바꿔 쓴 모양도 받는다: 09:00 → "9시", 18:00 → "오후 6시" (앞의 0을 뺀 수, 13~23시는 12를 뺀 수)
-     "1. ", "2) " 같은 목록 번호는 숫자로 보지 않는다
+     "1. ", "2) " 같은 목록 번호와 프롬프트 이름표("기능 3", "문단 12", "장소 5")는 숫자로 보지 않는다
   3. 한국어가 아닌 화면(forbid_hangul)이면 답에 한글이 없다
 
 순수 함수라 LLM·DB 없이 시험한다. 숫자·한글 확인은 연결 설명의 validator와 같은 함수를 쓴다.
@@ -37,8 +39,13 @@ class ValidAnswer:
     found: bool  # 주어진 자료로 답했는지. false면 범위 밖 안내나 "모르옵니다" (응답의 is_fallback)
 
 
+# 개수: 수 + 곳·개·places ("34곳", "3 places"). 이 수만 [앱 소개]의 숫자와 비교한다 (시각·연도는 앱 소개로 통과시키지 않음)
+_COUNT = re.compile(r"(\d+)\s*(?:곳|개|places?\b)")
+
 # 목록 번호: 글 처음이나 공백 뒤의 한두 자리 수 + 점·닫는 괄호 + 공백 ("1. 촬영", "2) 지도")
 _LIST_MARKER = re.compile(r"(?:^|(?<=\s))\d{1,2}[.)](?=\s)", re.MULTILINE)
+# 프롬프트 이름표: LLM이 자료 번호를 답에 옮겨 쓴 것 ("기능 1", "[문단 12]", "장소 5")
+_LABEL = re.compile(r"(?:기능|문단|장소)\s*\d+")
 
 
 def _is_int(value) -> bool:
@@ -75,6 +82,7 @@ def validate(
     max_chars: int,
     check_numbers: bool,
     forbid_hangul: bool = False,
+    overview: str = "",
 ) -> ValidAnswer:
     """
     raw: LLM이 돌려준 글
@@ -82,6 +90,7 @@ def validate(
     place_info: LLM에게 [장소 정보]로 준 장소 번호 → 그 글 (숫자 확인용)
     action_ids: 앱 기능 번호 (questions.json의 id)
     question: 사용자가 쓴 질문 (질문에 나온 숫자는 답에 써도 된다)
+    overview: LLM에게 늘 주는 [앱 소개] 글 (장소 수 등. 이 숫자도 답에 써도 된다)
     """
     # 필수 1: 모양
     try:
@@ -127,7 +136,9 @@ def validate(
     if check_numbers:
         sources = [question] + [p.content for p in cited] + [place_info[i] for i in place_ids]
         allowed = _with_clock_forms(set().union(*(numbers_in(text) for text in sources)))
-        invented = numbers_in(_LIST_MARKER.sub("", answer)) - allowed
+        text = _LABEL.sub("", _LIST_MARKER.sub("", answer))
+        counts = set(_COUNT.findall(text))
+        invented = (numbers_in(_COUNT.sub("", text)) - allowed) | (counts - allowed - numbers_in(overview))
         if invented:
             raise ValidationFailed(f"근거에 없는 숫자: {sorted(invented)}")
 
