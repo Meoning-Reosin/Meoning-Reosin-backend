@@ -45,6 +45,7 @@ from app.auth.schemas import (
 from app.auth.service import AuthService, CallbackResult, LoginTokens, to_consents_response, to_user_response
 from app.auth.social import Provider, SocialClients, get_social_clients
 from app.bookmarks.repository import BookmarkRepository, get_bookmark_repository
+from app.itineraries.course_adds import CourseAddRepository, get_course_add_repository
 from app.itineraries.repository import ItineraryRepository, get_itinerary_repository
 from app.itineraries.members import MemberRepository, get_member_repository
 from app.notifications.repository import NotificationRepository, get_notification_repository
@@ -85,6 +86,7 @@ def get_auth_service(
     members: Annotated[MemberRepository, Depends(get_member_repository)],
     recognition_logs: Annotated[RecognitionLogRepository, Depends(get_recognition_log_repository)],
     profile_images: Annotated[ProfileImageStorage, Depends(get_profile_image_storage)],
+    course_adds: Annotated[CourseAddRepository, Depends(get_course_add_repository)],
     notifications: Annotated[NotificationRepository, Depends(get_notification_repository)],
     moderator: Annotated[TextModerator, Depends(get_moderator)],
 ) -> AuthService:
@@ -97,6 +99,7 @@ def get_auth_service(
             bookmarks.delete_user,
             itineraries.delete_owned_by,
             course_bookmarks.delete_user,
+            course_adds.delete_user,  # 코스 담긴 수 기록
             members.delete_user,
             recognition_logs.forget_user,  # 인식 기록은 남기고 회원 번호만 지움
             profile_images.delete_user,  # 올린 프로필 사진 파일

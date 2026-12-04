@@ -4,7 +4,7 @@
 - 등록인: 추천 코스는 "WALK CREATOR CREW", 공개 코스는 만든 회원의 닉네임 (12/4 회의).
 - 정렬 (sort)
   - popular (기본, 홈 TOP 10): 담긴 수 → 찜 수 → 추천 코스 먼저 → 최근 공개 순.
-    담긴 수(itinerary_count)는 아직 집계하지 않아서(이슈 #44) 지금은 찜 수부터 본다.
+    담긴 수(itinerary_count)는 그 코스를 일정에 담은 회원 수 (app/itineraries/course_adds.py, 이슈 #44).
   - walk_time: 장소 사이 도보 시간이 짧은 순 (관람 시간은 빼고 '이동'만 비교)
   - distance: 장소 사이 거리 합계가 짧은 순
   - latest: 최근에 공개한 순. 공개 시각이 없는 추천 코스는 뒤에 번호 순으로
@@ -21,6 +21,7 @@ from datetime import datetime
 from app.auth.repository import UserRepository
 from app.directions.legs import LegFinder, route_source
 from app.course_feed import schemas
+from app.itineraries.course_adds import CourseAddRepository
 from app.itineraries.cover import cover_url
 from app.itineraries.repository import Itinerary, ItineraryRepository
 from app.places.repository import Course, Place, PlaceRepository, pick
@@ -47,7 +48,10 @@ class CourseFeedService:
         bookmarks: CourseBookmarkRepository,
         users: UserRepository,
         legs: LegFinder | None = None,
+        course_adds: CourseAddRepository | None = None,
     ) -> None:
+        self.course_adds = course_adds or CourseAddRepository()
+        self._add_counts: dict[str, dict[int, int]] = {}  # 요청마다 list_courses가 채운다 (서비스는 요청마다 새로 만듦)
         self.legs = legs or LegFinder()
         self.places = places
         self.itineraries = itineraries
@@ -67,6 +71,7 @@ class CourseFeedService:
         size: int = 20,
     ) -> schemas.FeedCourseListResponse:
         entries: list[_Entry] = []
+        self._add_counts = {kind: self.course_adds.counts(kind) for kind in ("curated", "public")}
         if type in ("all", "curated"):
             entries += [e for c in self.places.list_courses() if (e := self._curated(c, lang)) is not None]
         if type in ("all", "public"):
@@ -112,7 +117,7 @@ class CourseFeedService:
             total_minutes=visit + walk,
             total_distance_m=distance,
             route_source=route_source(legs),
-            itinerary_count=None,
+            itinerary_count=self._add_counts.get(type, {}).get(course_id, 0),
             **extra,
         )
 

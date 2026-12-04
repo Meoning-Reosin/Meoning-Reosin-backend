@@ -20,6 +20,7 @@ from app.auth.repository import UserRepository, get_user_repository
 from app.core.deps import CurrentUser, OptionalUser
 from app.core.errors import get_language
 from app.directions.legs import LegFinder, get_leg_finder
+from app.itineraries.course_adds import CourseAddRepository, get_course_add_repository
 from app.itineraries.repository import ItineraryRepository, get_itinerary_repository
 from app.places.repository import PlaceRepository, get_place_repository
 from app.public_courses import schemas
@@ -37,8 +38,9 @@ def get_public_course_service(
     places: Annotated[PlaceRepository, Depends(get_place_repository)],
     users: Annotated[UserRepository, Depends(get_user_repository)],
     legs: Annotated[LegFinder, Depends(get_leg_finder)],
+    course_adds: Annotated[CourseAddRepository, Depends(get_course_add_repository)],
 ) -> PublicCourseService:
-    return PublicCourseService(itineraries, bookmarks, places, users, legs=legs)
+    return PublicCourseService(itineraries, bookmarks, places, users, legs=legs, course_adds=course_adds)
 
 
 Service = Annotated[PublicCourseService, Depends(get_public_course_service)]

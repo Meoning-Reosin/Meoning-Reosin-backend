@@ -13,6 +13,7 @@ from app.auth.repository import UserRepository, get_user_repository
 from app.bookmarks.repository import BookmarkRepository, get_bookmark_repository
 from app.core.config import Settings, get_settings
 from app.core.security import ACCESS_COOKIE, create_token
+from app.itineraries.course_adds import CourseAddRepository, get_course_add_repository
 from app.itineraries.repository import ItineraryRepository, get_itinerary_repository
 from app.main import app
 
@@ -27,6 +28,8 @@ def env():
     app.dependency_overrides[get_user_repository] = lambda: users
     app.dependency_overrides[get_bookmark_repository] = BookmarkRepository
     app.dependency_overrides[get_itinerary_repository] = lambda: itineraries
+    course_adds = CourseAddRepository()
+    app.dependency_overrides[get_course_add_repository] = lambda: course_adds  # 담긴 수가 테스트끼리 섞이지 않게
     yield SimpleNamespace(settings=settings, users=users, itineraries=itineraries)
     app.dependency_overrides.clear()
 

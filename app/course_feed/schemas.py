@@ -37,7 +37,7 @@ class FeedCourseCard(BaseModel):
     route_source: Literal["tmap", "estimate"]  # 구간이 모두 TMAP 값이면 tmap, 아직 어림값이 섞여 있으면 estimate
     bookmark_count: int | None  # 공개 코스만. 추천 코스는 찜 기능이 없어 null
     is_bookmarked: bool  # 비회원·추천 코스는 false
-    itinerary_count: int | None  # 일정에 담긴 수. 집계 준비 중이라 지금은 null (이슈 #44)
+    itinerary_count: int  # 일정에 담긴 수: 이 코스를 일정에 담은 회원 수 (한 사람은 1번, 이슈 #44)
     published_at: datetime | None  # 공개 코스만: 공개한 시각
 
 

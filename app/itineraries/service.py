@@ -20,6 +20,7 @@ from app.directions.legs import LegFinder, route_source
 from app.directions.map_links import transit_links
 from app.itineraries import errors as _errors  # noqa: F401  오류 코드 등록
 from app.itineraries import schemas
+from app.itineraries.course_adds import CourseAddRepository
 from app.itineraries.cover import chosen_place_id, cover_url
 from app.itineraries.members import MemberRepository, Role, get_accessible, role_of
 from app.itineraries.repository import Itinerary, ItineraryRepository
@@ -36,8 +37,10 @@ class ItineraryService:
         members: MemberRepository | None = None,
         moderator: TextModerator | None = None,
         legs: LegFinder | None = None,
+        course_adds: CourseAddRepository | None = None,
     ) -> None:
         self.repo = repo
+        self.course_adds = course_adds or CourseAddRepository()  # 코스 담긴 수 (#44)
         self.legs = legs or LegFinder()  # 장소 사이 도보 (TMAP, 없으면 어림값)
         self.places = places
         self.members = members or MemberRepository()
@@ -202,6 +205,7 @@ class ItineraryService:
             self.repo.add_item(itinerary.id, place_id, None)
             already.add(place_id)
             added += 1
+        self.course_adds.record("curated", course.id, user_id, itinerary.id)  # 같은 회원은 한 번만 셈
         return schemas.AddCourseResponse(itinerary_id=itinerary.id, added_count=added, skipped_count=skipped)
 
     # ------------------------------------------------------------------ 탈퇴

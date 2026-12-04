@@ -42,7 +42,7 @@ def test_feed_mixes_curated_and_public_with_author(env):
     assert public["thumbnail_url"] is not None  # 첫 장소 사진
     for card in body["items"]:
         assert card["total_minutes"] == card["total_visit_minutes"] + card["total_walk_minutes"]
-        assert card["itinerary_count"] is None  # 담긴 수는 아직 집계하지 않음
+        assert card["itinerary_count"] == 0  # 아직 아무도 일정에 담지 않음
 
 
 def test_type_filter(env):

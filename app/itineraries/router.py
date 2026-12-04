@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from app.core.deps import CurrentUser
 from app.core.errors import get_language
 from app.itineraries import schemas
+from app.itineraries.course_adds import CourseAddRepository, get_course_add_repository
 from app.itineraries.members import MemberRepository, get_member_repository
 from app.itineraries.repository import ItineraryRepository, get_itinerary_repository
 from app.itineraries.service import ItineraryService
@@ -39,8 +40,9 @@ def get_itinerary_service(
     members: Annotated[MemberRepository, Depends(get_member_repository)],
     moderator: Annotated[TextModerator, Depends(get_moderator)],
     legs: Annotated[LegFinder, Depends(get_leg_finder)],
+    course_adds: Annotated[CourseAddRepository, Depends(get_course_add_repository)],
 ) -> ItineraryService:
-    return ItineraryService(repo, places, members, moderator, legs)
+    return ItineraryService(repo, places, members, moderator, legs, course_adds)
 
 
 Service = Annotated[ItineraryService, Depends(get_itinerary_service)]

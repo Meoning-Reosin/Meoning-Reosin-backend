@@ -22,6 +22,7 @@ from app.itineraries import errors as _itinerary_errors  # noqa: F401  ITINERARY
 from app.itineraries.repository import Itinerary, ItineraryRepository
 from app.places.repository import PlaceRepository, pick
 from app.public_courses import errors as _errors  # noqa: F401  오류 코드 등록
+from app.itineraries.course_adds import CourseAddRepository
 from app.itineraries.cover import chosen_place_id, cover_url
 from app.public_courses import schemas
 from app.public_courses.repository import CourseBookmarkRepository
@@ -43,7 +44,9 @@ class PublicCourseService:
         users: UserRepository,
         clock: Callable[[], datetime] = _now,  # 테스트에서 "지금"을 정해 넣을 수 있게
         legs: LegFinder | None = None,  # 장소 사이 도보 (TMAP, 없으면 어림값)
+        course_adds: CourseAddRepository | None = None,  # 코스 담긴 수 (#44)
     ) -> None:
+        self.course_adds = course_adds or CourseAddRepository()
         self.clock = clock
         self.legs = legs or LegFinder()
         self.itineraries = itineraries
@@ -115,6 +118,8 @@ class PublicCourseService:
             self.itineraries.add_item(mine.id, place_id, None)
         if chosen_place_id(course) in place_ids:  # 대표 사진도 그대로 (복사본이라 나중에 바꿔도 원래 코스는 그대로)
             self.itineraries.update(mine.id, thumbnail_place_id=chosen_place_id(course))
+        if user_id != course.owner_id:  # 내 코스를 내가 복사한 것은 담긴 수에 넣지 않는다
+            self.course_adds.record("public", course.id, user_id, mine.id)
         return schemas.CopyResponse(itinerary_id=mine.id, added_count=len(place_ids))
 
     # ------------------------------------------------------------------ 공통
