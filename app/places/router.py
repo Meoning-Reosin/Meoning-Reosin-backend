@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Query
 
 from app.core.deps import OptionalUser
 from app.core.errors import get_language
+from app.directions.legs import LegFinder, get_leg_finder
 from app.external.deps import get_odii_api, get_seoul_api, get_tour_api
 from app.external.odii import OdiiApi
 from app.external.seoul import SeoulOpenApi
@@ -36,8 +37,9 @@ def get_place_service(
     tour: Annotated[TourApi, Depends(get_tour_api)],
     odii: Annotated[OdiiApi, Depends(get_odii_api)],
     ranking: Annotated[PlaceRankingReader, Depends(get_place_ranking_reader)],
+    legs: Annotated[LegFinder, Depends(get_leg_finder)],
 ) -> PlaceService:
-    return PlaceService(repo, bookmarks, tour=tour, odii=odii, ranking=ranking)
+    return PlaceService(repo, bookmarks, tour=tour, odii=odii, ranking=ranking, legs=legs)
 
 
 def get_congestion_service(

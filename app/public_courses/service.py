@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 
 from app.auth.repository import UserRepository
 from app.core.errors import AppError
-from app.core.geo import distance_m, walk_minutes
+from app.directions.legs import LegFinder
 from app.itineraries import errors as _itinerary_errors  # noqa: F401  ITINERARY_NOT_FOUND, FORBIDDEN 등록
 from app.itineraries.repository import Itinerary, ItineraryRepository
 from app.places.repository import PlaceRepository, pick
@@ -40,8 +40,10 @@ class PublicCourseService:
         places: PlaceRepository,
         users: UserRepository,
         clock: Callable[[], datetime] = _now,  # 테스트에서 "지금"을 정해 넣을 수 있게
+        legs: LegFinder | None = None,  # 장소 사이 도보 (TMAP, 없으면 어림값)
     ) -> None:
         self.clock = clock
+        self.legs = legs or LegFinder()
         self.itineraries = itineraries
         self.bookmarks = bookmarks
         self.places = places
@@ -138,19 +140,19 @@ class PublicCourseService:
             profile_image_url=user.profile_image_url if user else None,
         )
 
-    def _route(self, itinerary: Itinerary, lang: str) -> tuple[list[schemas.CoursePlace], int, int, int]:
-        """장소 순서와 (관람 합계, 도보 합계, 거리 합계)."""
+    def _route(
+        self, itinerary: Itinerary, lang: str, *, wait: bool = True
+    ) -> tuple[list[schemas.CoursePlace], int, int, int]:
+        """장소 순서와 (관람 합계, 도보 합계, 거리 합계). 도보는 TMAP 값, wait=False(목록)면 모르는 구간은 어림값."""
         stops: list[schemas.CoursePlace] = []
         total_visit = total_walk = total_distance = 0
-        previous = None
-        for order, place_id in enumerate(self._place_ids(itinerary), start=1):
-            place = self.places.get_place(place_id)
-            gap = walk = None
-            if previous is not None:
-                gap = distance_m(previous.lat, previous.lng, place.lat, place.lng)
-                walk = walk_minutes(gap)
-                total_walk += walk
-                total_distance += gap
+        places = [self.places.get_place(pid) for pid in self._place_ids(itinerary)]
+        legs = self.legs.route(places, wait=wait)
+        for order, place in enumerate(places, start=1):
+            leg = legs[order - 2] if order > 1 else None
+            if leg is not None:
+                total_walk += leg.walk_minutes
+                total_distance += leg.distance_m
             total_visit += place.expected_visit_minutes
             stops.append(
                 schemas.CoursePlace(
@@ -162,17 +164,18 @@ class PublicCourseService:
                     lat=place.lat,
                     lng=place.lng,
                     expected_visit_minutes=place.expected_visit_minutes,
-                    distance_m_from_previous=gap,
-                    walk_minutes_from_previous=walk,
+                    distance_m_from_previous=leg.distance_m if leg else None,
+                    walk_minutes_from_previous=leg.walk_minutes if leg else None,
+                    walk_source_from_previous=leg.source if leg else None,
+                    transit_recommended=bool(leg and leg.transit_recommended),
                 )
             )
-            previous = place
         return stops, total_visit, total_walk, total_distance
 
     def _card(
         self, course: Itinerary, user_id: int | None, lang: str, period_count: int | None = None
     ) -> schemas.PublicCourseCard:
-        stops, visit, walk, _ = self._route(course, lang)
+        stops, visit, walk, _ = self._route(course, lang, wait=False)  # 목록 카드
         return schemas.PublicCourseCard(
             course_id=course.id,
             title=course.title,
@@ -199,6 +202,7 @@ class PublicCourseService:
             total_walk_minutes=walk,
             total_minutes=visit + walk,
             total_distance_m=distance,
+            route_source="tmap" if all(s.walk_source_from_previous in (None, "tmap") for s in stops) else "estimate",
             bookmark_count=self.bookmarks.count(course.id),
             is_bookmarked=user_id is not None and self.bookmarks.is_bookmarked(user_id, course.id),
             is_mine=user_id == course.owner_id,

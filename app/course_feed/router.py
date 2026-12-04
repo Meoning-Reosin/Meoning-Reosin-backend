@@ -12,6 +12,7 @@ from app.core.deps import OptionalUser
 from app.core.errors import get_language
 from app.course_feed import schemas
 from app.course_feed.service import CourseFeedService
+from app.directions.legs import LegFinder, get_leg_finder
 from app.itineraries.repository import ItineraryRepository, get_itinerary_repository
 from app.places.repository import PlaceRepository, get_place_repository
 from app.places.schemas import Group
@@ -25,8 +26,9 @@ def get_course_feed_service(
     itineraries: Annotated[ItineraryRepository, Depends(get_itinerary_repository)],
     bookmarks: Annotated[CourseBookmarkRepository, Depends(get_course_bookmark_repository)],
     users: Annotated[UserRepository, Depends(get_user_repository)],
+    legs: Annotated[LegFinder, Depends(get_leg_finder)],
 ) -> CourseFeedService:
-    return CourseFeedService(places, itineraries, bookmarks, users)
+    return CourseFeedService(places, itineraries, bookmarks, users, legs)
 
 
 @router.get("", response_model=schemas.FeedCourseListResponse)

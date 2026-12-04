@@ -14,7 +14,8 @@
 from datetime import UTC, date, datetime
 
 from app.core.errors import AppError
-from app.core.geo import distance_m, walk_minutes
+from app.core.geo import distance_m
+from app.directions.legs import LegFinder, route_source
 from app.itineraries import errors as _errors  # noqa: F401  오류 코드 등록
 from app.itineraries import schemas
 from app.itineraries.members import MemberRepository, Role, get_accessible, role_of
@@ -31,8 +32,10 @@ class ItineraryService:
         places: PlaceRepository,
         members: MemberRepository | None = None,
         moderator: TextModerator | None = None,
+        legs: LegFinder | None = None,
     ) -> None:
         self.repo = repo
+        self.legs = legs or LegFinder()  # 장소 사이 도보 (TMAP, 없으면 어림값)
         self.places = places
         self.members = members or MemberRepository()
         self.moderator = moderator or WordListModerator()  # 일정 이름·메모 비속어 검사
@@ -190,21 +193,15 @@ class ItineraryService:
         lng: float | None = None,
         role: Role = "owner",
     ) -> schemas.ItineraryDetail:
-        """일정 상세 응답을 만든다. 장소 사이 거리·도보 시간과 합계를 여기서 계산한다 (ITN-04, ITN-08)."""
+        """일정 상세 응답을 만든다. 장소 사이 걷는 거리·시간(TMAP)과 합계를 여기서 계산한다 (ITN-04, ITN-08)."""
         items: list[schemas.ItineraryItemResponse] = []
         total_visit = total_walk = visited = 0
-        previous = None
-        order = 0
-        for item in itinerary.items:
-            place = self.places.get_place(item.place_id)
-            if place is None:  # 장소 데이터에서 빠진 장소는 건너뜀
-                continue
-            order += 1
-            gap = walk = None
-            if previous is not None:
-                gap = distance_m(previous.lat, previous.lng, place.lat, place.lng)
-                walk = walk_minutes(gap)
-                total_walk += walk
+        stops = [(item, place) for item in itinerary.items if (place := self.places.get_place(item.place_id)) is not None]
+        legs = self.legs.route([place for _, place in stops])  # 장소 데이터에서 빠진 장소는 건너뜀
+        for order, (item, place) in enumerate(stops, start=1):
+            leg = legs[order - 2] if order > 1 else None
+            if leg is not None:
+                total_walk += leg.walk_minutes
             total_visit += place.expected_visit_minutes
             visited += item.visited_at is not None
             items.append(
@@ -214,8 +211,10 @@ class ItineraryService:
                     memo=item.memo,
                     visited=item.visited_at is not None,
                     visited_at=item.visited_at,
-                    distance_m_from_previous=gap,
-                    walk_minutes_from_previous=walk,
+                    distance_m_from_previous=leg.distance_m if leg else None,
+                    walk_minutes_from_previous=leg.walk_minutes if leg else None,
+                    walk_source_from_previous=leg.source if leg else None,
+                    transit_recommended=bool(leg and leg.transit_recommended),
                     place=schemas.ItemPlace(
                         place_id=place.id,
                         name=pick(place.name, lang),
@@ -228,7 +227,6 @@ class ItineraryService:
                     ),
                 )
             )
-            previous = place
         return schemas.ItineraryDetail(
             itinerary_id=itinerary.id,
             title=itinerary.title,
@@ -241,6 +239,8 @@ class ItineraryService:
             total_visit_minutes=total_visit,
             total_walk_minutes=total_walk,
             total_minutes=total_visit + total_walk,
+            total_distance_m=sum(leg.distance_m for leg in legs),
+            route_source=route_source(legs),
             created_at=itinerary.created_at,
             updated_at=itinerary.updated_at,
             items=items,

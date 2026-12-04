@@ -105,8 +105,10 @@ class ItineraryItemResponse(BaseModel):
     memo: str | None
     visited: bool
     visited_at: datetime | None
-    distance_m_from_previous: int | None  # 앞 장소에서의 직선거리. 첫 장소는 null
-    walk_minutes_from_previous: int | None  # 앞 장소에서 걸어오는 시간(어림값). 첫 장소는 null
+    distance_m_from_previous: int | None  # 앞 장소에서 걸어오는 거리 (TMAP, 못 받으면 직선×1.3 어림값). 첫 장소는 null
+    walk_minutes_from_previous: int | None  # 앞 장소에서 걸어오는 시간. 첫 장소는 null
+    walk_source_from_previous: Literal["tmap", "estimate"] | None  # tmap(실제 걷는 길) / estimate(어림값, 화면에 '추정'). 첫 장소는 null
+    transit_recommended: bool  # 앞 장소에서 걷기엔 멀다 (도보 20분 이상) → 화면에 대중교통 추천·지도 앱 링크
     place: ItemPlace
 
 
@@ -124,6 +126,8 @@ class ItineraryDetail(BaseModel):
     total_visit_minutes: int  # 관람 시간 합계
     total_walk_minutes: int  # 장소 사이 도보 시간 합계 (ITN-08)
     total_minutes: int  # 관람 + 도보
+    total_distance_m: int  # 장소 사이 걷는 거리 합계
+    route_source: Literal["tmap", "estimate"]  # 구간이 모두 TMAP이면 tmap
     created_at: datetime
     updated_at: datetime
     items: list[ItineraryItemResponse]

@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 from app.core.errors import AppError
 from app.core.geo import distance_m, walk_minutes
+from app.directions.legs import LegFinder
 from app.external.odii import OdiiApi
 from app.external.tour import TourApi
 from app.places import errors as _errors  # noqa: F401  오류 코드 등록
@@ -42,7 +43,9 @@ class PlaceService:
         tour: TourApi | None = None,  # 운영 정보 (없으면 임시 데이터)
         odii: OdiiApi | None = None,  # 해설 대본·음원 (없으면 임시 대본)
         ranking: PlaceRankingReader | None = None,  # 인기 순위 집계 (없으면 모두 0)
+        legs: LegFinder | None = None,  # 코스 장소 사이 도보 (TMAP, 없으면 어림값)
     ) -> None:
+        self.legs = legs or LegFinder()
         self.repo = repo
         self.bookmarks = bookmarks
         self.clock = clock
@@ -289,7 +292,7 @@ class PlaceService:
                 group=c.group,
                 thumbnail_url=c.thumbnail_url,
                 place_count=len(c.place_ids),
-                total_minutes=self._course_places(c, lang)[1],
+                total_minutes=self._course_places(c, lang, wait=False)[1],  # 목록은 모르는 구간을 어림값으로
             )
             for c in courses
         ]
@@ -301,6 +304,7 @@ class PlaceService:
         if course is None:
             raise AppError("COURSE_NOT_FOUND")
         places, total = self._course_places(course, lang)
+        legs = [p for p in places if p.walk_source_from_previous is not None]
         return schemas.CourseDetail(
             course_id=course.id,
             title=pick(course.title, lang),
@@ -309,21 +313,24 @@ class PlaceService:
             description=pick(course.description, lang),
             places=places,
             total_minutes=total,
+            total_distance_m=sum(p.distance_m_from_previous for p in legs),
+            route_source="tmap" if all(p.walk_source_from_previous == "tmap" for p in legs) else "estimate",
         )
 
-    def _course_places(self, course: Course, lang: str) -> tuple[list[schemas.CoursePlace], int]:
-        """코스 장소를 순서대로 만들고, 총 소요 시간(관람 + 장소 사이 도보)을 함께 돌려준다."""
+    def _course_places(
+        self, course: Course, lang: str, *, wait: bool = True
+    ) -> tuple[list[schemas.CoursePlace], int]:
+        """코스 장소를 순서대로 만들고, 총 소요 시간(관람 + 장소 사이 도보)을 함께 돌려준다.
+        도보는 TMAP 값 (app/directions/legs.py). wait=False(목록)면 아직 모르는 구간은 어림값."""
         items: list[schemas.CoursePlace] = []
         total = 0
-        previous: Place | None = None
-        for order, place_id in enumerate(course.place_ids, start=1):
-            place = self.repo.get_place(place_id)
-            if place is None:  # 데이터 실수로 없는 장소가 들어 있으면 건너뜀 (테스트로 막아 둠)
-                continue
-            walk = None
-            if previous is not None:
-                walk = walk_minutes(distance_m(previous.lat, previous.lng, place.lat, place.lng))
-                total += walk
+        # 데이터 실수로 없는 장소가 들어 있으면 건너뜀 (테스트로 막아 둠). 순서 번호는 원래 자리 그대로
+        stops = [(order, p) for order, pid in enumerate(course.place_ids, start=1) if (p := self.repo.get_place(pid))]
+        legs = self.legs.route([p for _, p in stops], wait=wait)
+        for index, (order, place) in enumerate(stops):
+            leg = legs[index - 1] if index > 0 else None
+            if leg is not None:
+                total += leg.walk_minutes
             total += place.expected_visit_minutes
             items.append(
                 schemas.CoursePlace(
@@ -333,10 +340,12 @@ class PlaceService:
                     name_en=pick(place.name, "en"),
                     thumbnail_url=place.thumbnail_url,
                     expected_visit_minutes=place.expected_visit_minutes,
-                    walk_minutes_from_previous=walk,
+                    distance_m_from_previous=leg.distance_m if leg else None,
+                    walk_minutes_from_previous=leg.walk_minutes if leg else None,
+                    walk_source_from_previous=leg.source if leg else None,
+                    transit_recommended=bool(leg and leg.transit_recommended),
                 )
             )
-            previous = place
         return items, total
 
     # ------------------------------------------------------------------
