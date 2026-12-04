@@ -27,7 +27,7 @@ class PublicCourseCard(BaseModel):
     course_id: int
     title: str
     author: Author
-    thumbnail_url: str | None  # 첫 장소 사진
+    thumbnail_url: str | None  # 대표 사진 (만든 사람이 고른 장소 사진, 없으면 첫 장소 사진)
     place_count: int
     place_names: list[str]  # 앞의 장소 이름 몇 개 (카드 미리보기)
     total_minutes: int  # 관람 + 도보 (어림값)
@@ -68,6 +68,7 @@ class PublicCourseDetail(BaseModel):
     course_id: int
     title: str
     author: Author
+    thumbnail_url: str | None  # 대표 사진 (만든 사람이 고른 장소 사진, 없으면 첫 장소 사진)
     place_count: int
     total_visit_minutes: int
     total_walk_minutes: int

@@ -1,9 +1,9 @@
 """여행 일정 API 주소 (router 층). 모두 로그인 필수 (CurrentUser). 만든 사람과 참여자가 쓴다 (권한: members.py).
 
-23. GET    /api/v1/itineraries                               내 일정 목록 (?place_id= 로 "이미 담김" 표시)
+23. GET    /api/v1/itineraries                               내 일정 목록 (?place_id= 로 "이미 담김" 표시, ?month= 달력)
 24. POST   /api/v1/itineraries                               일정 만들기
 25. GET    /api/v1/itineraries/{itinerary_id}                일정 보기 (?lat=&lng= 로 현재 위치에서 거리)
-26. PATCH  /api/v1/itineraries/{itinerary_id}                이름·날짜 고치기
+26. PATCH  /api/v1/itineraries/{itinerary_id}                이름·날짜(여행 날짜·종료일)·대표 사진 고치기
 27. DELETE /api/v1/itineraries/{itinerary_id}                일정 지우기
 28. POST   /api/v1/itineraries/items                         장소를 일정에 담기
 29. PATCH  /api/v1/itineraries/{itinerary_id}/items/{item_id} 순서·메모·방문 체크
@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from app.core.deps import CurrentUser
 from app.core.errors import get_language
 from app.itineraries import schemas
+from app.itineraries.course_adds import CourseAddRepository, get_course_add_repository
 from app.itineraries.members import MemberRepository, get_member_repository
 from app.itineraries.repository import ItineraryRepository, get_itinerary_repository
 from app.itineraries.service import ItineraryService
@@ -39,8 +40,9 @@ def get_itinerary_service(
     members: Annotated[MemberRepository, Depends(get_member_repository)],
     moderator: Annotated[TextModerator, Depends(get_moderator)],
     legs: Annotated[LegFinder, Depends(get_leg_finder)],
+    course_adds: Annotated[CourseAddRepository, Depends(get_course_add_repository)],
 ) -> ItineraryService:
-    return ItineraryService(repo, places, members, moderator, legs)
+    return ItineraryService(repo, places, members, moderator, legs, course_adds)
 
 
 Service = Annotated[ItineraryService, Depends(get_itinerary_service)]
@@ -70,17 +72,24 @@ def list_itineraries(
     user: CurrentUser,
     service: Service,
     place_id: Annotated[int | None, Query(description="이 장소가 이미 담긴 일정인지 알려줌(contains_place)")] = None,
+    month: Annotated[
+        str | None,
+        Query(
+            pattern=r"^\d{4}-(0[1-9]|1[0-2])$",
+            description="달력: 예 2026-12. 그 달에 하루라도 걸친 일정만, 여행 날짜 순 (날짜 없는 일정은 빠짐)",
+        ),
+    ] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     size: Annotated[int, Query(ge=1, le=100)] = 20,
 ):
-    """내 여행 일정 목록 (API 23). 최근에 바뀐 일정부터."""
-    return service.list_itineraries(user.id, place_id=place_id, page=page, size=size)
+    """내 여행 일정 목록 (API 23). 최근에 바뀐 일정부터 (month를 보내면 그 달 일정만 여행 날짜 순)."""
+    return service.list_itineraries(user.id, place_id=place_id, page=page, size=size, month=month)
 
 
 @router.post("", response_model=schemas.ItineraryDetail, status_code=status.HTTP_201_CREATED)
 def create_itinerary(body: schemas.ItineraryCreateRequest, user: CurrentUser, service: Service, lang: Lang):
     """여행 일정 만들기 (API 24). 응답은 일정 보기(25번)와 같은 모양, 항목은 빈 배열."""
-    return service.create(user.id, body.title, body.travel_date, lang=lang)
+    return service.create(user.id, body.title, body.travel_date, lang=lang, end_date=body.end_date)
 
 
 @router.get("/{itinerary_id}", response_model=schemas.ItineraryDetail)

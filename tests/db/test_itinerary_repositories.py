@@ -49,6 +49,27 @@ def test_create_get_update(stores):
     assert repo.get(999_999) is None
 
 
+def test_end_date(stores):
+    users, repo = stores
+    it = repo.create(make_user(users).id, "부산 여행", date(2026, 12, 20), date(2026, 12, 22))
+    assert (it.travel_date, it.end_date) == (date(2026, 12, 20), date(2026, 12, 22))
+    assert repo.create(make_user(users, "g-2").id, "하루", date(2026, 12, 20)).end_date is None
+    repo.update(it.id, end_date=None)
+    assert repo.get(it.id).end_date is None
+    repo.update(it.id, end_date=date(2026, 12, 21))
+    assert repo.get(it.id).end_date == date(2026, 12, 21)
+
+
+def test_thumbnail_place(stores):
+    users, repo = stores
+    it = repo.create(make_user(users).id, "대표 사진", None)
+    assert it.thumbnail_place_id is None
+    repo.update(it.id, thumbnail_place_id=3)
+    assert repo.get(it.id).thumbnail_place_id == 3
+    repo.update(it.id, thumbnail_place_id=None)
+    assert repo.get(it.id).thumbnail_place_id is None
+
+
 def test_publish_fields(stores):
     users, repo = stores
     it = repo.create(make_user(users).id, "공개할 일정", None)
@@ -158,3 +179,29 @@ def test_db_deleting_owner_removes_itineraries(clean_db):
     repo.add_item(it.id, 1, None)
     users.delete(me.id)
     assert repo.get(it.id) is None
+
+
+@pytest.fixture(params=["memory", "db"])
+def add_stores(request):
+    from app.itineraries.course_adds import CourseAddRepository, PostgresCourseAddRepository
+
+    if request.param == "memory":
+        return UserRepository(), ItineraryRepository(), CourseAddRepository()
+    engine = request.getfixturevalue("clean_db")
+    users = PostgresUserRepository(engine, TokenCipher(Fernet.generate_key().decode()))
+    return users, PostgresItineraryRepository(engine), PostgresCourseAddRepository(engine)
+
+
+def test_course_adds(add_stores):
+    users, repo, adds = add_stores
+    a, b = make_user(users, "g-a"), make_user(users, "g-b")
+    it = repo.create(a.id, "담은 일정", None)
+    adds.record("curated", 1, a.id, it.id)
+    adds.record("curated", 1, a.id, it.id)  # 같은 사람은 한 번
+    adds.record("curated", 1, b.id, None)
+    adds.record("public", 7, b.id, None)
+    assert adds.counts("curated") == {1: 2} and adds.counts("public") == {7: 1}
+    repo.delete(it.id)  # 일정을 지워도 기록은 남음
+    assert adds.counts("curated") == {1: 2}
+    adds.delete_user(b.id)
+    assert adds.counts("curated") == {1: 1} and adds.counts("public") == {}

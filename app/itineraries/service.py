@@ -11,6 +11,7 @@
 이 층은 HTTP를 모른다. 문제가 생기면 AppError(code)를 던진다.
 """
 
+import calendar
 from datetime import UTC, date, datetime
 
 from app.core.errors import AppError
@@ -19,6 +20,8 @@ from app.directions.legs import LegFinder, route_source
 from app.directions.map_links import transit_links
 from app.itineraries import errors as _errors  # noqa: F401  오류 코드 등록
 from app.itineraries import schemas
+from app.itineraries.course_adds import CourseAddRepository
+from app.itineraries.cover import chosen_place_id, cover_url
 from app.itineraries.members import MemberRepository, Role, get_accessible, role_of
 from app.itineraries.repository import Itinerary, ItineraryRepository
 from app.moderation.client import TextModerator, WordListModerator, check_text
@@ -34,8 +37,10 @@ class ItineraryService:
         members: MemberRepository | None = None,
         moderator: TextModerator | None = None,
         legs: LegFinder | None = None,
+        course_adds: CourseAddRepository | None = None,
     ) -> None:
         self.repo = repo
+        self.course_adds = course_adds or CourseAddRepository()  # 코스 담긴 수 (#44)
         self.legs = legs or LegFinder()  # 장소 사이 도보 (TMAP, 없으면 어림값)
         self.places = places
         self.members = members or MemberRepository()
@@ -43,7 +48,7 @@ class ItineraryService:
 
     # ------------------------------------------------------------------ 23. 목록
     def list_itineraries(
-        self, user_id: int, *, place_id: int | None, page: int, size: int
+        self, user_id: int, *, place_id: int | None, page: int, size: int, month: str | None = None
     ) -> schemas.ItineraryListResponse:
         # 내가 만든 일정 + 참여한 일정. 최근에 바뀐 것부터
         joined = [it for iid in self.members.itinerary_ids_of(user_id) if (it := self.repo.get(iid)) is not None]
@@ -52,11 +57,20 @@ class ItineraryService:
             key=lambda it: (it.updated_at, it.id),
             reverse=True,
         )
+        if month is not None:
+            # 달력: 그 달에 하루라도 걸친 일정만, 여행 날짜가 빠른 순 (날짜 없는 일정은 빠짐)
+            first, last = month_range(month)
+            itineraries = sorted(
+                (it for it in itineraries if it.travel_date and it.travel_date <= last and _last_day(it) >= first),
+                key=lambda it: (it.travel_date, _last_day(it), it.id),
+            )
         summaries = [
             schemas.ItinerarySummary(
                 itinerary_id=it.id,
                 title=it.title,
                 travel_date=it.travel_date,
+                end_date=it.end_date,
+                thumbnail_url=cover_url(it, self.places),
                 item_count=len(it.items),
                 my_role=role_of(it, user_id, self.members),
                 member_count=1 + self.members.count(it.id),
@@ -73,9 +87,12 @@ class ItineraryService:
         )
 
     # ------------------------------------------------------------------ 24~27. 만들기·보기·고치기·지우기
-    def create(self, user_id: int, title: str, travel_date: date | None, *, lang: str) -> schemas.ItineraryDetail:
+    def create(
+        self, user_id: int, title: str, travel_date: date | None, *, lang: str, end_date: date | None = None
+    ) -> schemas.ItineraryDetail:
         check_text(self.moderator, title, "title")
-        itinerary = self.repo.create(user_id, title, travel_date)
+        _check_dates(travel_date, end_date)
+        itinerary = self.repo.create(user_id, title, travel_date, end_date)
         return self.detail(itinerary, lang=lang, role="owner")
 
     def get_detail(
@@ -95,8 +112,22 @@ class ItineraryService:
         if "title" in body.model_fields_set and body.title is not None:
             check_text(self.moderator, body.title, "title")
             changes["title"] = body.title
+        # 날짜: travel_date를 지우면 종료일도 지운다. 바꾼 뒤의 두 날짜로 앞뒤를 확인한다.
+        travel, end = itinerary.travel_date, itinerary.end_date
         if "travel_date" in body.model_fields_set:
-            changes["travel_date"] = body.travel_date
+            travel = body.travel_date
+            if travel is None:
+                end = None
+        if "end_date" in body.model_fields_set:
+            end = body.end_date
+        if (travel, end) != (itinerary.travel_date, itinerary.end_date):
+            _check_dates(travel, end)
+            changes |= {"travel_date": travel, "end_date": end}
+        if "thumbnail_place_id" in body.model_fields_set:
+            pid = body.thumbnail_place_id
+            if pid is not None and not any(item.place_id == pid for item in itinerary.items):
+                raise AppError("THUMBNAIL_PLACE_NOT_IN_ITINERARY")
+            changes["thumbnail_place_id"] = pid
         if changes:
             itinerary = self.repo.update(itinerary.id, **changes)
         return self.detail(itinerary, lang=lang, role=role)
@@ -174,6 +205,7 @@ class ItineraryService:
             self.repo.add_item(itinerary.id, place_id, None)
             already.add(place_id)
             added += 1
+        self.course_adds.record("curated", course.id, user_id, itinerary.id)  # 같은 회원은 한 번만 셈
         return schemas.AddCourseResponse(itinerary_id=itinerary.id, added_count=added, skipped_count=skipped)
 
     # ------------------------------------------------------------------ 탈퇴
@@ -233,6 +265,9 @@ class ItineraryService:
             itinerary_id=itinerary.id,
             title=itinerary.title,
             travel_date=itinerary.travel_date,
+            end_date=itinerary.end_date,
+            thumbnail_place_id=chosen_place_id(itinerary),
+            thumbnail_url=cover_url(itinerary, self.places),
             my_role=role,
             is_public=itinerary.is_public,
             member_count=1 + self.members.count(itinerary.id),  # 만든 사람 + 참여자
@@ -247,3 +282,20 @@ class ItineraryService:
             updated_at=itinerary.updated_at,
             items=items,
         )
+
+
+# ---------------------------------------------------------------- 날짜 도우미
+def _check_dates(travel_date: date | None, end_date: date | None) -> None:
+    """종료일은 여행 날짜가 있어야 하고, 그날과 같거나 뒤여야 한다."""
+    if end_date is not None and (travel_date is None or end_date < travel_date):
+        raise AppError("INVALID_DATE_RANGE")
+
+
+def _last_day(itinerary: Itinerary) -> date:
+    return itinerary.end_date or itinerary.travel_date
+
+
+def month_range(month: str) -> tuple[date, date]:
+    """"2026-12" → (12월 1일, 12월 31일)."""
+    year, mon = (int(part) for part in month.split("-"))
+    return date(year, mon, 1), date(year, mon, calendar.monthrange(year, mon)[1])

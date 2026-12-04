@@ -25,6 +25,17 @@ _ERRORS = {
         status.HTTP_409_CONFLICT,
         {"ko": "이미 이 일정에 담긴 장소입니다.", "en": "This place is already in the itinerary."},
     ),
+    "INVALID_DATE_RANGE": (
+        status.HTTP_400_BAD_REQUEST,
+        {
+            "ko": "종료일은 여행 날짜와 같거나 그 뒤여야 하고, 여행 날짜가 있어야 정할 수 있습니다.",
+            "en": "The end date must be on or after the travel date, and needs a travel date.",
+        },
+    ),
+    "THUMBNAIL_PLACE_NOT_IN_ITINERARY": (
+        status.HTTP_400_BAD_REQUEST,
+        {"ko": "대표 사진은 이 일정에 담긴 장소 중에서 고를 수 있습니다.", "en": "Pick the cover photo from places in this itinerary."},
+    ),
 }
 
 register_errors(_ERRORS)
