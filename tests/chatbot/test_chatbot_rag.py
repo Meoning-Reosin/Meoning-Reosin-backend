@@ -102,6 +102,25 @@ def test_prompt_has_features_paragraphs_and_rules(env):
     assert "[질문]\n황제 즉위식은 어디서 했어?" in user
 
 
+def test_prompt_has_app_overview(env):
+    client, llm = env
+    llm.answer = reply("워크크에는 장소가 10곳 등록되어 있사옵니다.", found=True)
+    body = ask(client, message="이 앱에는 몇 개의 장소가 저장되어 있어?").json()
+
+    user = llm.messages[0][-1]["content"]
+    assert "[앱 소개]\n- 등록된 장소: 10곳\n- 지역별: 정동 3곳, 종로 3곳" in user  # 진짜 장소 데이터 10곳
+    assert "앱에 있는 장소 수나 지역을 물으면 [앱 소개]" in llm.messages[0][0]["content"]
+    assert body["answer"] == "워크크에는 장소가 10곳 등록되어 있사옵니다."  # 앱 소개의 숫자는 검증 통과
+    assert body["is_fallback"] is False
+
+
+def test_wrong_place_count_falls_back(env):
+    client, llm = env
+    llm.answer = reply("워크크에는 장소가 7곳 있사옵니다.", found=True)  # [앱 소개]에 없는 수 (10곳, 지역별 3·1곳)
+    body = ask(client, message="이 앱에는 몇 개의 장소가 저장되어 있어?").json()
+    assert not body["answer"].startswith("워크크에는 장소가 7곳")
+
+
 def test_base_place_paragraphs_come_first(env):
     client, llm = env
     llm.vector = unit([0, 1, 0])  # 질문만 보면 딜쿠샤 문단이 가장 가깝다

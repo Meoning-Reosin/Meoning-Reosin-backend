@@ -5,6 +5,7 @@
    - 근거 문단: 질문을 임베딩해서 place_paragraph(연결 설명과 같은 표)에서 찾는다.
      기준 장소가 있으면 그 장소 문단 PLACE_K개를 먼저 넣고, 모든 장소의 문단 중 가까운 것으로 TOP_K개까지 채운다.
    - 장소 정보: 기준 장소, 그다음 찾은 문단의 장소 순으로 INFO_PLACES곳 (운영 시간·입장료는 문단에 없어서 장소 데이터로)
+   - 앱 소개: 등록된 장소 수와 지역별 개수 (늘 넣는다. 위 두 가지는 일부 장소뿐이라 "몇 곳이야?"에 답할 수 없음)
 2. 프롬프트를 만들어 LLM에게 보낸다 (prompt.py) → {"answer", "found", "evidence_ids", "place_ids", "action_id"}
 3. 검증한다 (validator.py)
 4. 통과하면 RagAnswer, 어느 단계든 실패하면 None → service가 정해 둔 답(규칙 기반)으로 대체한다
@@ -96,9 +97,10 @@ class ChatRag:
         try:
             found = self._find(message, base)
             info_places = self._info_places(base, found, places)
+            overview = prompt.app_overview(list(places.values()), lang)
             messages = prompt.build_messages(
                 message, found, info_places, self.questions, places, lang=lang, max_chars=max_chars, base=base, history=history,
-                history_max_chars=config.HISTORY_MAX_CHARS,
+                history_max_chars=config.HISTORY_MAX_CHARS, overview=overview,
             )
             raw = self.llm.chat_json(messages)
             valid = validate(
@@ -110,6 +112,7 @@ class ChatRag:
                 max_chars=max_chars,
                 check_numbers=self.check_numbers,
                 forbid_hangul=lang != "ko",
+                overview=overview,
             )
         except ContentFiltered:
             raise
