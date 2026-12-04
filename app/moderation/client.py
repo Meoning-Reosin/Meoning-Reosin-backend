@@ -2,7 +2,8 @@
 
 검사기 두 가지 (get_moderator가 고름)
 - WordListModerator: 금칙어 목록(config.py). MODERATION_URL이 없을 때, 테스트, 모델 서버 장애 때.
-- RemoteModerator: ML 파트의 모델 서버에 묻는다 (POST {"text"} → {"blocked", "labels", "score", "model_version"}).
+- RemoteModerator: ML 파트의 모델 서버에 묻는다 (POST {"text", "field"} → {"blocked", "labels", "score", "model_version"}).
+  field는 어느 칸인지(nickname, title, memo, content). 모델 서버가 칸마다 모델을 쓸지 정한다 (지금은 닉네임만).
   금칙어 목록도 함께 적용한다. 모델 서버가 죽었거나 늦거나 이상한 답을 주면 경고 로그를 남기고
   금칙어 목록 결과만 쓴다 (모델 장애로 가입·일정 만들기가 막히지 않게).
 
@@ -36,7 +37,7 @@ class ModerationResult:
 
 
 class TextModerator(Protocol):
-    def check(self, text: str) -> ModerationResult: ...
+    def check(self, text: str, field: str | None = None) -> ModerationResult: ...
 
 
 def normalize(text: str) -> str:
@@ -52,7 +53,8 @@ class WordListModerator:
     def __init__(self, words: tuple[str, ...] = config.BLOCKED_WORDS) -> None:
         self.words = tuple(w.lower() for w in words)
 
-    def check(self, text: str) -> ModerationResult:
+    def check(self, text: str, field: str | None = None) -> ModerationResult:
+        """금칙어 목록은 칸과 상관없이 같다."""
         compact = normalize(text)
         if any(word in compact for word in self.words):
             return ModerationResult(blocked=True, labels=["wordlist"])
@@ -65,12 +67,13 @@ class RemoteModerator:
         self.fallback = fallback or WordListModerator()
         self.http = http or httpx.Client(timeout=config.REMOTE_TIMEOUT_S)
 
-    def check(self, text: str) -> ModerationResult:
-        local = self.fallback.check(text)
+    def check(self, text: str, field: str | None = None) -> ModerationResult:
+        local = self.fallback.check(text, field)
         if local.blocked:
             return local  # 확실히 걸리는 말은 모델 서버를 부르지 않는다
         try:
-            response = self.http.post(self.url, json={"text": text})
+            payload = {"text": text} if field is None else {"text": text, "field": field}
+            response = self.http.post(self.url, json=payload)
             response.raise_for_status()
             data = response.json()
             if not isinstance(data, dict) or not isinstance(data.get("blocked"), bool):
@@ -97,11 +100,11 @@ def get_moderator() -> TextModerator:
     return _remote(url) if url else WordListModerator()
 
 
-def is_blocked(moderator: TextModerator, text: str | None) -> bool:
-    return bool(text and text.strip()) and moderator.check(text).blocked
+def is_blocked(moderator: TextModerator, text: str | None, field: str | None = None) -> bool:
+    return bool(text and text.strip()) and moderator.check(text, field).blocked
 
 
 def check_text(moderator: TextModerator, text: str | None, field_name: str) -> None:
     """걸리면 400 INAPPROPRIATE_TEXT. 응답 detail.field로 어느 칸인지 알려 준다 (nickname, title, memo, content)."""
-    if is_blocked(moderator, text):
+    if is_blocked(moderator, text, field_name):
         raise AppError("INAPPROPRIATE_TEXT", field=field_name)

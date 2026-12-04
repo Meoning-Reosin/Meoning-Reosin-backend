@@ -12,7 +12,7 @@ import pytest
 
 from app.core.config import Settings
 from app.moderation import client as moderation
-from app.moderation.client import RemoteModerator, WordListModerator, get_moderator
+from app.moderation.client import RemoteModerator, WordListModerator, check_text, get_moderator
 from tests.auth.test_auth import CALLBACK, SIGNUP_BODY, start_login
 from tests.auth.test_auth import env as auth_env  # noqa: F401  픽스처
 from tests.itineraries.test_itineraries import URL, client_for, new_itinerary
@@ -56,6 +56,19 @@ def test_remote_uses_model_answer():
 
     assert result.blocked and result.labels == ["악플/욕설"] and result.score == 0.93 and result.model_version == "unsmile-1"
     assert json.loads(calls[0].read()) == {"text": "돌려 까는 말"}
+
+
+def test_remote_sends_field_when_given():
+    """어느 칸인지 함께 보낸다. 모델 서버는 닉네임만 모델로 판정한다."""
+    checker, calls = remote(lambda r: httpx.Response(200, json={"blocked": False}))
+
+    checker.check("정동 산책", "nickname")
+    check_text(checker, "덕수궁 메모", "memo")
+
+    assert [json.loads(c.read()) for c in calls] == [
+        {"text": "정동 산책", "field": "nickname"},
+        {"text": "덕수궁 메모", "field": "memo"},
+    ]
 
 
 def test_remote_clean_text_passes():

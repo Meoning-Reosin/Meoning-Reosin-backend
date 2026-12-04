@@ -275,7 +275,7 @@ class AuthService:
         """소셜 이름·이메일에서 만든 기본 닉네임이 비속어에 걸리면 '산책자1234' 같은 이름으로 바꾼다.
         사용자가 고른 이름이 아니므로 가입을 막지 않는다 (나중에 내 정보에서 바꿀 수 있음)."""
         nickname = _choose_nickname(requested, claims)
-        if is_blocked(self.moderator, nickname):
+        if is_blocked(self.moderator, nickname, "nickname"):
             nickname = f"산책자{secrets.randbelow(10000):04d}"
         return nickname
 
