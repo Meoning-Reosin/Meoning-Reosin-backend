@@ -23,7 +23,8 @@ MEMO = Field(None, max_length=200, description="메모 (200자까지). 안 보�
 
 class ItineraryCreateRequest(BaseModel):
     title: str = TITLE
-    travel_date: date | None = None
+    travel_date: date | None = None  # 여행 날짜 (여러 날이면 첫날)
+    end_date: date | None = Field(None, description="여러 날 일정의 마지막 날. travel_date와 같거나 뒤. 하루짜리면 안 보냄")
 
     @field_validator("title", mode="before")
     @classmethod
@@ -34,7 +35,8 @@ class ItineraryCreateRequest(BaseModel):
 
 class ItineraryUpdateRequest(BaseModel):
     title: str | None = Field(None, min_length=1, max_length=50)
-    travel_date: date | None = None  # null을 보내면 날짜를 지움
+    travel_date: date | None = None  # null을 보내면 날짜를 지움 (종료일도 함께 지워짐)
+    end_date: date | None = None  # null을 보내면 종료일만 지움 (하루짜리로)
 
     @field_validator("title", mode="before")
     @classmethod
@@ -74,7 +76,8 @@ class ItinerarySummary(BaseModel):
 
     itinerary_id: int
     title: str
-    travel_date: date | None
+    travel_date: date | None  # 첫날
+    end_date: date | None  # 마지막 날 (하루짜리·날짜 없음은 null)
     item_count: int
     my_role: Role
     member_count: int  # 만든 사람 포함 함께하는 사람 수
@@ -120,7 +123,8 @@ class ItineraryDetail(BaseModel):
 
     itinerary_id: int
     title: str
-    travel_date: date | None
+    travel_date: date | None  # 첫날
+    end_date: date | None  # 마지막 날 (하루짜리·날짜 없음은 null)
     my_role: Role
     is_public: bool
     member_count: int  # 만든 사람 포함 함께하는 사람 수

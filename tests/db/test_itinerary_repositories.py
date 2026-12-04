@@ -49,6 +49,17 @@ def test_create_get_update(stores):
     assert repo.get(999_999) is None
 
 
+def test_end_date(stores):
+    users, repo = stores
+    it = repo.create(make_user(users).id, "부산 여행", date(2026, 12, 20), date(2026, 12, 22))
+    assert (it.travel_date, it.end_date) == (date(2026, 12, 20), date(2026, 12, 22))
+    assert repo.create(make_user(users, "g-2").id, "하루", date(2026, 12, 20)).end_date is None
+    repo.update(it.id, end_date=None)
+    assert repo.get(it.id).end_date is None
+    repo.update(it.id, end_date=date(2026, 12, 21))
+    assert repo.get(it.id).end_date == date(2026, 12, 21)
+
+
 def test_publish_fields(stores):
     users, repo = stores
     it = repo.create(make_user(users).id, "공개할 일정", None)
