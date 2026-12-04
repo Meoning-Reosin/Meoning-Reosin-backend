@@ -6,7 +6,12 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app.auth.profile_images import URL_PREFIX, LocalProfileImageStorage, get_profile_image_storage
+from app.auth.profile_images import (
+    URL_PREFIX,
+    BlobProfileImageStorage,
+    LocalProfileImageStorage,
+    get_profile_image_storage,
+)
 from app.auth.repository import UserRepository, get_user_repository
 from app.core.config import Settings, get_settings
 from app.core.security import ACCESS_COOKIE, create_token
@@ -89,3 +94,94 @@ def test_storage_ignores_foreign_paths(tmp_path):
     storage.delete("https://example.com/keep.jpg")
     storage.delete(f"{URL_PREFIX}/../keep.jpg")
     assert (tmp_path / "keep.jpg").exists()
+
+
+# --- 사진 주소 열기 (GET /api/v1/media/profiles/{이름}) ---
+def test_uploaded_photo_is_served(env):
+    url = put(env.client, JPEG).json()["profile_image_url"]
+    r = TestClient(app).get(url)  # 로그인 없이 열린다
+    assert (r.status_code, r.content) == (200, JPEG)
+
+
+def test_unknown_or_bad_names_are_404(env):
+    for name in ("1-0123456789abcdef.jpg", "keep.jpg", "..%2Fkeep.jpg", "1-0123456789abcdef.gif"):
+        r = env.client.get(f"{URL_PREFIX}/{name}")
+        assert r.status_code == 404, name
+
+
+# --- Blob 저장소 (가짜 컨테이너) ---
+class FakeContainer:
+    container_name = "profiles"
+
+    def __init__(self, fail_upload=False):
+        self.blobs: dict[str, tuple[bytes, str]] = {}
+        self.fail_upload = fail_upload
+
+    def upload_blob(self, name, data, overwrite, content_settings):
+        if self.fail_upload:
+            raise RuntimeError("AuthorizationPermissionMismatch")
+        self.blobs[name] = (data, content_settings.content_type)
+
+    def delete_blob(self, name):
+        if name not in self.blobs:
+            raise RuntimeError("BlobNotFound")
+        del self.blobs[name]
+
+    def list_blobs(self, name_starts_with):
+        return [SimpleNamespace(name=n) for n in list(self.blobs) if n.startswith(name_starts_with)]
+
+
+@pytest.fixture
+def blob_env(env):
+    container = FakeContainer()
+    app.dependency_overrides[get_profile_image_storage] = lambda: BlobProfileImageStorage(container)
+    env.container = container
+    return env
+
+
+def test_blob_upload_replace_delete(blob_env):
+    first = put(blob_env.client, JPEG).json()["profile_image_url"]
+    name = first.rsplit("/", 1)[1]
+    assert blob_env.container.blobs == {name: (JPEG, "image/jpeg")}
+
+    second = put(blob_env.client, PNG).json()["profile_image_url"]
+    assert list(blob_env.container.blobs) == [second.rsplit("/", 1)[1]]  # 예전 사진은 지움
+    assert blob_env.container.blobs[second.rsplit("/", 1)[1]][1] == "image/png"
+
+    assert blob_env.client.delete(URL).json()["profile_image_url"] is None
+    assert blob_env.container.blobs == {}
+
+
+def test_blob_photo_redirects_to_signed_url(blob_env, monkeypatch):
+    from app.media import router as media
+
+    monkeypatch.setattr(media, "signed_url", lambda path, container=None: f"https://blob.test/{container}/{path}?sas")
+    url = put(blob_env.client, JPEG).json()["profile_image_url"]
+    name = url.rsplit("/", 1)[1]
+    r = TestClient(app).get(url, follow_redirects=False)
+    assert r.status_code == 302
+    assert r.headers["location"] == f"https://blob.test/profiles/{name}?sas"
+
+
+def test_blob_upload_failure_keeps_old_photo(blob_env):
+    blob_env.container.fail_upload = True
+    r = put(blob_env.client, JPEG)
+    assert (r.status_code, r.json()["detail"]["code"]) == (503, "PROFILE_IMAGE_SAVE_FAILED")
+    assert blob_env.client.get("/api/v1/users/me").json()["profile_image_url"] == "https://lh3.googleusercontent.com/a/photo"
+
+
+def test_blob_account_deletion_removes_only_own_photos(blob_env):
+    put(blob_env.client, JPEG)
+    blob_env.container.blobs["12-0123456789abcdef.jpg"] = (JPEG, "image/jpeg")  # 다른 회원 (번호가 1로 시작)
+    assert blob_env.client.delete("/api/v1/users/me").status_code == 204
+    assert list(blob_env.container.blobs) == ["12-0123456789abcdef.jpg"]
+
+
+def test_blob_used_only_when_container_is_set(monkeypatch):
+    settings = Settings(_env_file=None, azure_storage_account_url="https://example.blob.core.windows.net")
+    monkeypatch.setattr("app.auth.profile_images.get_settings", lambda: settings)
+    get_profile_image_storage.cache_clear()
+    try:
+        assert isinstance(get_profile_image_storage(), LocalProfileImageStorage)
+    finally:
+        get_profile_image_storage.cache_clear()

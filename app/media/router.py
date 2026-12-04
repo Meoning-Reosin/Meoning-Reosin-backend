@@ -59,10 +59,11 @@ def delegation_key(now: datetime):
     return _key_cache["key"]
 
 
-def signed_url(path: str) -> str:
+def signed_url(path: str, container: str | None = None) -> str:
+    """읽기 전용 15분짜리 주소. container를 안 주면 장소 사진·음성 컨테이너."""
     now = datetime.now(timezone.utc)
     service = blob_service()
-    container = get_settings().azure_storage_container
+    container = container or get_settings().azure_storage_container
     sas = generate_blob_sas(
         account_name=service.account_name,
         container_name=container,

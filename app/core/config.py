@@ -82,6 +82,9 @@ class Settings(BaseSettings):
     moderation_url: str = ""
     azure_storage_account_url: str = ""
     azure_storage_container: str = "curated"
+    # 프로필 사진을 올릴 Blob 컨테이너 (비공개, 예: profiles). 비우면 서버 폴더(PROFILE_IMAGE_DIR)에 저장한다.
+    # 서버 관리 ID에 이 컨테이너의 Storage Blob Data Contributor 역할이 있어야 한다. AZURE_STORAGE_ACCOUNT_URL도 필요.
+    azure_profile_container: str = ""
 
     @property
     def vision_configured(self) -> bool:

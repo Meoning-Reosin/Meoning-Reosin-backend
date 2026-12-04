@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.auth.profile_images import profile_image_dir
+from app.auth.profile_images import media_router as profile_media_router
 from app.auth.router import router as auth_router
 from app.auth.router import users_router
 from app.bookmarks.router import router as bookmarks_router
@@ -91,10 +91,8 @@ app.include_router(notification_settings_router)  # 알림 설정 (/users/me/not
 _PLACE_IMAGES = Path(__file__).parent / "places" / "data" / "images"
 app.mount("/api/v1/media/places", StaticFiles(directory=_PLACE_IMAGES), name="place-images")
 
-# --- 프로필 사진 (임시: 서버 폴더, app/auth/profile_images.py). Blob이 생기면 이 줄을 지운다 ---
-_PROFILE_IMAGES = profile_image_dir()
-_PROFILE_IMAGES.mkdir(parents=True, exist_ok=True)
-app.mount("/api/v1/media/profiles", StaticFiles(directory=_PROFILE_IMAGES), name="profile-images")
+# --- 프로필 사진 (app/auth/profile_images.py: 배포 서버는 Blob, 로컬은 서버 폴더). 아래 media_router보다 먼저 ---
+app.include_router(profile_media_router)
 app.include_router(media_router)
 
 @app.get("/health")
