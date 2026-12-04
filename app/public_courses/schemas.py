@@ -53,8 +53,10 @@ class CoursePlace(BaseModel):
     lat: float
     lng: float
     expected_visit_minutes: int
-    distance_m_from_previous: int | None  # 첫 장소는 null
+    distance_m_from_previous: int | None  # 앞 장소에서 걸어오는 거리 (TMAP, 못 받으면 어림값). 첫 장소는 null
     walk_minutes_from_previous: int | None
+    walk_source_from_previous: Literal["tmap", "estimate"] | None  # tmap / estimate(화면에 '추정'). 첫 장소는 null
+    transit_recommended: bool  # 앞 장소에서 걷기엔 멀다 (도보 20분 이상) → 대중교통 추천·지도 앱 링크
 
 
 class PublicCourseDetail(BaseModel):
@@ -67,7 +69,8 @@ class PublicCourseDetail(BaseModel):
     total_visit_minutes: int
     total_walk_minutes: int
     total_minutes: int
-    total_distance_m: int
+    total_distance_m: int  # 장소 사이 걷는 거리 합계
+    route_source: Literal["tmap", "estimate"]  # 구간이 모두 TMAP이면 tmap
     bookmark_count: int
     is_bookmarked: bool
     is_mine: bool

@@ -27,6 +27,7 @@ from app.itineraries.service import ItineraryService
 from app.moderation.client import TextModerator, get_moderator
 from app.notifications.router import Notifications
 from app.notifications.service import safe
+from app.directions.legs import LegFinder, get_leg_finder
 from app.places.repository import PlaceRepository, get_place_repository
 
 router = APIRouter(prefix="/api/v1/itineraries", tags=["여행 일정"])
@@ -37,8 +38,9 @@ def get_itinerary_service(
     places: Annotated[PlaceRepository, Depends(get_place_repository)],
     members: Annotated[MemberRepository, Depends(get_member_repository)],
     moderator: Annotated[TextModerator, Depends(get_moderator)],
+    legs: Annotated[LegFinder, Depends(get_leg_finder)],
 ) -> ItineraryService:
-    return ItineraryService(repo, places, members, moderator)
+    return ItineraryService(repo, places, members, moderator, legs)
 
 
 Service = Annotated[ItineraryService, Depends(get_itinerary_service)]

@@ -31,9 +31,10 @@ class FeedCourseCard(BaseModel):
     place_count: int
     place_names: list[str]  # 앞의 장소 이름 몇 개 (카드 미리보기)
     total_visit_minutes: int
-    total_walk_minutes: int  # 장소 사이 도보 (어림값)
+    total_walk_minutes: int  # 장소 사이 도보 (TMAP)
     total_minutes: int  # 관람 + 도보
-    total_distance_m: int  # 장소 사이 거리 합계 (어림값)
+    total_distance_m: int  # 장소 사이 걷는 거리 합계
+    route_source: Literal["tmap", "estimate"]  # 구간이 모두 TMAP 값이면 tmap, 아직 어림값이 섞여 있으면 estimate
     bookmark_count: int | None  # 공개 코스만. 추천 코스는 찜 기능이 없어 null
     is_bookmarked: bool  # 비회원·추천 코스는 false
     itinerary_count: int | None  # 일정에 담긴 수. 집계 준비 중이라 지금은 null (이슈 #44)

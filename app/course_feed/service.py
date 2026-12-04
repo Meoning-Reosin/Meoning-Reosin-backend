@@ -11,14 +11,15 @@
   같은 값이면 늘 같은 순서가 되도록 마지막에 (종류, 번호)로 정한다.
 - 거르기: category_id·group. 추천 코스는 코스에 붙은 카테고리·그룹으로,
   공개 코스는 코스에 든 장소 중 하나라도 그 카테고리·그룹이면 남긴다.
-- 거리·도보 시간은 지금 다른 화면과 같은 직선거리 어림값이다 (app/core/geo). TMAP 실제 경로로 바꾸는 일은 따로 한다.
+- 거리·도보 시간은 다른 화면과 같은 TMAP 값이다 (app/directions/legs.py).
+  목록이라 아직 받지 않은 구간은 어림값(route_source=estimate)으로 답하고, 다음 요청부터 TMAP 값이 나온다.
 """
 
 from dataclasses import dataclass
 from datetime import datetime
 
 from app.auth.repository import UserRepository
-from app.core.geo import distance_m, walk_minutes
+from app.directions.legs import LegFinder, route_source
 from app.course_feed import schemas
 from app.itineraries.repository import Itinerary, ItineraryRepository
 from app.places.repository import Course, Place, PlaceRepository, pick
@@ -37,20 +38,6 @@ class _Entry:
     groups: frozenset[str]
 
 
-def _route(places: list[Place]) -> tuple[int, int, int]:
-    """(관람 합계, 도보 합계, 거리 합계). 장소 사이는 직선거리 어림값."""
-    visit = walk = distance = 0
-    previous = None
-    for place in places:
-        if previous is not None:
-            gap = distance_m(previous.lat, previous.lng, place.lat, place.lng)
-            walk += walk_minutes(gap)
-            distance += gap
-        visit += place.expected_visit_minutes
-        previous = place
-    return visit, walk, distance
-
-
 class CourseFeedService:
     def __init__(
         self,
@@ -58,7 +45,9 @@ class CourseFeedService:
         itineraries: ItineraryRepository,
         bookmarks: CourseBookmarkRepository,
         users: UserRepository,
+        legs: LegFinder | None = None,
     ) -> None:
+        self.legs = legs or LegFinder()
         self.places = places
         self.itineraries = itineraries
         self.bookmarks = bookmarks
@@ -103,7 +92,11 @@ class CourseFeedService:
         )
 
     def _card(self, *, type, course_id, title, subtitle, author, thumbnail_url, places, lang, **extra):
-        visit, walk, distance = _route(places)
+        # 목록이라 아직 모르는 구간은 어림값으로 답하고 TMAP은 뒤에서 불러 둔다 (app/directions/legs.py)
+        legs = self.legs.route(places, wait=False)
+        visit = sum(p.expected_visit_minutes for p in places)
+        walk = sum(leg.walk_minutes for leg in legs)
+        distance = sum(leg.distance_m for leg in legs)
         return schemas.FeedCourseCard(
             type=type,
             course_id=course_id,
@@ -117,6 +110,7 @@ class CourseFeedService:
             total_walk_minutes=walk,
             total_minutes=visit + walk,
             total_distance_m=distance,
+            route_source=route_source(legs),
             itinerary_count=None,
             **extra,
         )
