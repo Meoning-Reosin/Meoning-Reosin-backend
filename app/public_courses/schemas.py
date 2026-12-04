@@ -10,6 +10,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from app.directions.schemas import TransitLinks
+
 RankingPeriod = Literal["daily", "weekly", "monthly"]  # 홈 '인기 여행 코스 TOP 10'의 일간·주간·월간
 
 
@@ -57,6 +59,7 @@ class CoursePlace(BaseModel):
     walk_minutes_from_previous: int | None
     walk_source_from_previous: Literal["tmap", "estimate"] | None  # tmap / estimate(화면에 '추정'). 첫 장소는 null
     transit_recommended: bool  # 앞 장소에서 걷기엔 멀다 (도보 20분 이상) → 대중교통 추천·지도 앱 링크
+    transit_links: TransitLinks | None = None  # transit_recommended일 때만: 앞 장소 → 이 장소 네이버 지도 대중교통 길찾기
 
 
 class PublicCourseDetail(BaseModel):

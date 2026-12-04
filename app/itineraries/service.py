@@ -16,6 +16,7 @@ from datetime import UTC, date, datetime
 from app.core.errors import AppError
 from app.core.geo import distance_m
 from app.directions.legs import LegFinder, route_source
+from app.directions.map_links import transit_links
 from app.itineraries import errors as _errors  # noqa: F401  오류 코드 등록
 from app.itineraries import schemas
 from app.itineraries.members import MemberRepository, Role, get_accessible, role_of
@@ -215,6 +216,7 @@ class ItineraryService:
                     walk_minutes_from_previous=leg.walk_minutes if leg else None,
                     walk_source_from_previous=leg.source if leg else None,
                     transit_recommended=bool(leg and leg.transit_recommended),
+                    transit_links=transit_links(stops[order - 2][1], place) if leg and leg.transit_recommended else None,
                     place=schemas.ItemPlace(
                         place_id=place.id,
                         name=pick(place.name, lang),

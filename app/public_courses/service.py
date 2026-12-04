@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 from app.auth.repository import UserRepository
 from app.core.errors import AppError
 from app.directions.legs import LegFinder
+from app.directions.map_links import transit_links
 from app.itineraries import errors as _itinerary_errors  # noqa: F401  ITINERARY_NOT_FOUND, FORBIDDEN 등록
 from app.itineraries.repository import Itinerary, ItineraryRepository
 from app.places.repository import PlaceRepository, pick
@@ -168,6 +169,7 @@ class PublicCourseService:
                     walk_minutes_from_previous=leg.walk_minutes if leg else None,
                     walk_source_from_previous=leg.source if leg else None,
                     transit_recommended=bool(leg and leg.transit_recommended),
+                    transit_links=transit_links(places[order - 2], place) if leg and leg.transit_recommended else None,
                 )
             )
         return stops, total_visit, total_walk, total_distance

@@ -60,8 +60,12 @@ def test_directions_uses_tmap():
     body = res.json()
     assert (body["source"], body["distance_m"], body["walk_minutes"], body["mode"]) == ("tmap", 850, 11, "walk")
     assert body["path"][0] == [37.5658, 126.975]
-    assert body["map_links"]["kakao"].startswith("https://map.kakao.com/link/to/")
-    assert body["map_links"]["naver"].startswith("https://map.naver.com/p/search/")
+    links = body["map_links"]
+    assert "kakao" not in links  # 12/4: 네이버 지도로 통일
+    assert links["naver"].startswith("https://map.naver.com/p/search/")
+    assert links["naver_app"].startswith("nmap://route/walk?slat=37.5658&slng=126.975&sname=")
+    assert links["naver_transit_app"].startswith("nmap://route/public?")
+    assert "appname=" in links["naver_app"]
     sent = json.loads(calls[0].content)
     assert calls[0].headers["appKey"] == "test-tmap-key"
     assert (sent["startY"], sent["startX"], sent["reqCoordType"]) == ("37.5658", "126.975", "WGS84GEO")

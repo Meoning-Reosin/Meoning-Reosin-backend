@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from app.core.errors import AppError
 from app.core.geo import distance_m, walk_minutes
 from app.directions.legs import LegFinder
+from app.directions.map_links import transit_links
 from app.external.odii import OdiiApi
 from app.external.tour import TourApi
 from app.places import errors as _errors  # noqa: F401  오류 코드 등록
@@ -344,6 +345,7 @@ class PlaceService:
                     walk_minutes_from_previous=leg.walk_minutes if leg else None,
                     walk_source_from_previous=leg.source if leg else None,
                     transit_recommended=bool(leg and leg.transit_recommended),
+                    transit_links=transit_links(stops[index - 1][1], place) if leg and leg.transit_recommended else None,
                 )
             )
         return items, total
