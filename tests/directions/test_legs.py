@@ -134,3 +134,31 @@ def test_course_feed_reports_route_source(env, tmap):
     cards = client.get("/api/v1/course-feed", params={"type": "curated"}).json()["items"]
     assert {c["route_source"] for c in cards} <= {"tmap", "estimate"}
     assert all(c["total_minutes"] == c["total_visit_minutes"] + c["total_walk_minutes"] for c in cards)
+
+
+def test_long_legs_carry_naver_transit_links(env, tmap):
+    alice = client_for(env)
+    curated = alice.get("/api/v1/courses/1").json()
+    course_id = new_itinerary(alice, "먼 구간", [p["place_id"] for p in curated["places"]])
+    assert publish(alice, course_id).status_code == 200
+    public = alice.get(f"/api/v1/public-courses/{course_id}").json()
+    itinerary = alice.get(f"/api/v1/itineraries/{course_id}").json()
+
+    for stops in (curated["places"], public["places"], [i | i["place"] for i in itinerary["items"]]):
+        assert any(s["transit_recommended"] for s in stops)  # 가짜 TMAP은 거리 ×2라 먼 구간이 생김
+        for prev, stop in zip([None, *stops], stops):
+            links = stop["transit_links"]
+            assert (links is not None) == stop["transit_recommended"]
+            if links:
+                a, b = place(prev["place_id"]), place(stop["place_id"])
+                assert links["naver_app"].startswith(f"nmap://route/public?slat={a.lat}&slng={a.lng}&sname=")
+                assert f"dlat={b.lat}&dlng={b.lng}" in links["naver_app"]
+                assert links["naver"].startswith("https://map.naver.com/p/search/")
+
+
+def test_naver_app_route_encodes_names():
+    from app.directions.map_links import naver_app_route
+
+    url = naver_app_route((37.1, 127.1), "시청 앞", (37.2, 127.2), "덕수궁&정동", "public")
+    assert url.startswith("nmap://route/public?slat=37.1&slng=127.1&sname=%EC%8B%9C%EC%B2%AD%20%EC%95%9E&")
+    assert "dname=%EB%8D%95%EC%88%98%EA%B6%81%26%EC%A0%95%EB%8F%99" in url

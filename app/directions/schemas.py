@@ -8,9 +8,17 @@ Source = Literal["tmap", "estimate"]  # tmap: 실제 걷는 길 / estimate: 직�
 
 
 class MapLinks(BaseModel):
-    naver: str = Field(description="네이버 지도에서 이 장소 열기 (앱 화면 지도와 같은 네이버 지도. 열린 화면에서 길찾기)")
-    kakao: str = Field(description="카카오맵 길 찾기 (도착지만 채움, 앱이 있으면 앱으로 열림)")
+    naver_app: str = Field(description="네이버 지도 앱 도보 길찾기 (현재 위치 → 장소, nmap://). 앱이 없으면 열리지 않으니 naver로 대신 연다")
+    naver_transit_app: str = Field(description="네이버 지도 앱 대중교통 길찾기 (현재 위치 → 장소, nmap://)")
+    naver: str = Field(description="네이버 지도 웹에서 이 장소 열기 (앱이 없거나 PC일 때. 열린 화면에서 길찾기)")
     google: str = Field(description="Google 지도 도보 길 찾기 (영어 사용자용)")
+
+
+class TransitLinks(BaseModel):
+    """걷기엔 먼 구간(transit_recommended)의 대중교통 길찾기 링크 (앞 장소 → 이 장소). 키 없이 여는 링크."""
+
+    naver_app: str = Field(description="네이버 지도 앱 대중교통 길찾기 (nmap://). 앱이 없으면 열리지 않으니 naver로 대신 연다")
+    naver: str = Field(description="네이버 지도 웹에서 도착 장소 열기 (앱이 없거나 PC일 때)")
 
 
 class DirectionsResponse(BaseModel):

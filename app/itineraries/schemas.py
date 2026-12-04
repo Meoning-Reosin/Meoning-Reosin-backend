@@ -10,6 +10,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.directions.schemas import TransitLinks
+
 Role = Literal["owner", "member"]  # 만든 사람 / 참여자 (초대로 들어온 사람)
 
 TITLE = Field(min_length=1, max_length=50, description="일정 이름 (1~50자)")
@@ -109,6 +111,7 @@ class ItineraryItemResponse(BaseModel):
     walk_minutes_from_previous: int | None  # 앞 장소에서 걸어오는 시간. 첫 장소는 null
     walk_source_from_previous: Literal["tmap", "estimate"] | None  # tmap(실제 걷는 길) / estimate(어림값, 화면에 '추정'). 첫 장소는 null
     transit_recommended: bool  # 앞 장소에서 걷기엔 멀다 (도보 20분 이상) → 화면에 대중교통 추천·지도 앱 링크
+    transit_links: TransitLinks | None = None  # transit_recommended일 때만: 앞 장소 → 이 장소 네이버 지도 대중교통 길찾기
     place: ItemPlace
 
 

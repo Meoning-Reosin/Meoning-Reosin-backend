@@ -11,6 +11,7 @@ from urllib.parse import quote
 from app.core.errors import AppError
 from app.core.geo import DETOUR_FACTOR, distance_m, walk_minutes
 from app.directions import schemas
+from app.directions.map_links import naver_app_route, naver_web_search
 from app.external.tmap import MAX_STRAIGHT_M, TmapApi
 from app.places.repository import PlaceRepository, pick
 
@@ -54,8 +55,9 @@ class DirectionsService:
             mode="walk",
             **walk,
             map_links=schemas.MapLinks(
-                naver=f"https://map.naver.com/p/search/{quote(place.name['ko'])}",
-                kakao=f"https://map.kakao.com/link/to/{quote(place.name['ko'])},{place.lat},{place.lng}",
+                naver_app=naver_app_route((lat, lng), "현재 위치", (place.lat, place.lng), place.name["ko"], "walk"),
+                naver_transit_app=naver_app_route((lat, lng), "현재 위치", (place.lat, place.lng), place.name["ko"], "public"),
+                naver=naver_web_search(place.name["ko"]),
                 google=f"https://www.google.com/maps/dir/?api=1&destination={place.lat},{place.lng}&travelmode=walking"
                 + f"&destination_name={quote(name)}",
             ),
