@@ -8,7 +8,9 @@ POST {endpoint}/openai/deployments/{배포 이름}/embeddings?api-version=...
 POST {endpoint}/openai/deployments/{배포 이름}/chat/completions?api-version=...
   본문 {"messages": [...], "response_format": {"type": "json_object"}} → {"choices": [{"message": {"content": "..."}}]}
 
-실패는 모두 AzureOpenAIError 하나로 올린다. 사용자가 기다리는 요청이라 다시 시도하지 않고 바로 실패시킨다
+Azure 콘텐츠 필터에 걸린 경우(질문이 걸리면 400 + error.code "content_filter", 답이 걸리면 finish_reason
+"content_filter")는 ContentFiltered로 따로 올린다. 챗봇은 이때 다른 실패와 달리 정해 둔 거절 답을 준다.
+그 밖의 실패는 모두 AzureOpenAIError 하나로 올린다. 사용자가 기다리는 요청이라 다시 시도하지 않고 바로 실패시킨다
 (explainer가 잡아서 대본 첫 문장으로 대체).
 """
 
@@ -21,6 +23,18 @@ from app.recommendations import config
 
 class AzureOpenAIError(Exception):
     """Azure OpenAI 호출 실패: 연결 실패, 시간 초과, 401·429·5xx, 이상한 응답. → 설명을 만들지 못함"""
+
+
+class ContentFiltered(AzureOpenAIError):
+    """Azure 콘텐츠 필터(혐오·폭력·성적·자해, 프롬프트 공격)에 질문이나 답이 걸림"""
+
+
+def _is_content_filter(response: httpx.Response) -> bool:
+    try:
+        error = response.json().get("error") or {}
+    except (ValueError, AttributeError):
+        return False
+    return isinstance(error, dict) and error.get("code") == "content_filter"
 
 
 def normalize(vector: list[float]) -> list[float]:
@@ -52,6 +66,8 @@ class AzureOpenAIClient:
             response = self.http.post(url, params={"api-version": config.OPENAI_API_VERSION}, headers=self.headers, json=body)
         except httpx.HTTPError as e:  # 연결 끊김, 시간 초과
             raise AzureOpenAIError(f"연결 실패: {type(e).__name__}") from e
+        if response.status_code == 400 and _is_content_filter(response):
+            raise ContentFiltered("질문이 콘텐츠 필터에 걸림")
         if response.status_code != 200:  # 400(요청 거부), 401(키 틀림), 404(배포 이름 틀림), 429, 5xx
             raise AzureOpenAIError(f"응답 {response.status_code}: {response.text[:150]}")
         try:
@@ -84,6 +100,8 @@ class AzureOpenAIClient:
             content = choice["message"]["content"]
         except (KeyError, IndexError, TypeError) as e:
             raise AzureOpenAIError("응답에 choices가 없음") from e
+        if choice.get("finish_reason") == "content_filter":
+            raise ContentFiltered("답이 콘텐츠 필터에 걸림")
         if choice.get("finish_reason") == "length":  # 글자 수 제한에 걸려 JSON이 잘렸을 수 있음
             raise AzureOpenAIError("응답이 길이 제한으로 잘림")
         if not isinstance(content, str) or not content.strip():  # 내용 필터에 걸리면 content가 null

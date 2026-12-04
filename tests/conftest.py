@@ -13,6 +13,7 @@ os.environ["STORAGE"] = "memory"
 
 import pytest  # noqa: E402
 
+from app.chatbot.rag import get_chat_rag
 from app.external import deps
 from app.external.odii import OdiiApi
 from app.external.seoul import SeoulOpenApi
@@ -39,6 +40,8 @@ def _no_real_external_apis():
     app.dependency_overrides[get_axis_scorer] = lambda: CategoryAxisScorer(get_place_repository())
     # 연결 설명도 같다: Azure OpenAI 키·DATABASE_URL이 있어도 진짜 LLM·문단 DB를 부르지 않게 템플릿 설명(None)을 끼운다
     app.dependency_overrides[get_explainer] = lambda: None
+    # 챗봇도 같다: 진짜 LLM·문단 DB를 부르지 않게 정해 둔 답만 쓴다 (RAG 답은 tests/chatbot/test_chatbot_rag.py가 가짜로 시험)
+    app.dependency_overrides[get_chat_rag] = lambda: None
     # 비속어 검사도 같다: .env에 MODERATION_URL이 있어도 모델 서버를 부르지 않고 금칙어 목록만 쓴다
     app.dependency_overrides[get_moderator] = lambda: WordListModerator()
     notifications = NotificationRepository()  # 테스트마다 빈 알림함

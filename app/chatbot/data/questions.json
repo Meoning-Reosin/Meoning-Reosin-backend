@@ -4,6 +4,10 @@
     "ko": "소인이 바로 찾지 못했사옵니다. 촬영, 가까운 관광지, 내 일정, 찜, 서울 행사, 공개 코스, 함께 걷기 가운데에서 다시 여쭈어 주시옵소서.",
     "en": "I couldn't find that. Try asking about the camera, nearby places, walks, favorites, Seoul events, public walks, or walking together."
   },
+  "blocked": {
+    "ko": "그 말씀에는 답을 올리기 어렵사옵니다. 서울의 옛 장소나 워크크 쓰는 법을 여쭈어 주시옵소서.",
+    "en": "I can't help with that. Ask me about Seoul's historic places or how to use the app."
+  },
   "greeting": {
     "ko": "소인 도승지 해치, 문안 올리옵니다. 워크크에서 무엇을 찾고 계시옵니까?",
     "en": "Hello, I'm Haechi. What would you like to find in Walk Creator Crew?"

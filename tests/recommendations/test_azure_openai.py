@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from app.recommendations import config
-from app.recommendations.azure_openai import AzureOpenAIClient, AzureOpenAIError
+from app.recommendations.azure_openai import AzureOpenAIClient, AzureOpenAIError, ContentFiltered
 
 DIM = config.EMBEDDING_DIM
 
@@ -103,3 +103,21 @@ def test_chat_json_sends_messages_and_returns_text():
 def test_chat_failures_raise_one_error_type(response):
     with pytest.raises(AzureOpenAIError):
         make_client(lambda request: response).chat_json([{"role": "user", "content": "u"}])
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        reply(400, body={"error": {"code": "content_filter", "message": "filtered"}}),  # 질문이 걸림
+        reply(body=chat_body(content=None, finish="content_filter")),  # 답이 걸림
+    ],
+)
+def test_content_filter_is_told_apart(response):
+    with pytest.raises(ContentFiltered):
+        make_client(lambda request: response).chat_json([{"role": "user", "content": "u"}])
+
+
+def test_other_400_is_not_content_filter():
+    with pytest.raises(AzureOpenAIError) as e:
+        make_client(lambda request: reply(400, body={"error": {"code": "BadRequest"}})).chat_json([{"role": "user", "content": "u"}])
+    assert not isinstance(e.value, ContentFiltered)
