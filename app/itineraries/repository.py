@@ -48,6 +48,7 @@ class Itinerary:
     is_public: bool = False  # 전체 공개 코스에 올렸는지 (ITN-09, app/public_courses)
     published_at: datetime | None = None  # 마지막으로 공개한 시각 (공개 코스 정렬: 찜 수가 같으면 최근 공개 순)
     end_date: date | None = None  # 여러 날 일정의 마지막 날 (travel_date가 첫날). 하루짜리·날짜 없음은 None
+    thumbnail_place_id: int | None = None  # 대표 사진으로 고른 장소 (app/itineraries/cover.py). 없으면 첫 장소 사진
     items: list[ItineraryItem] = field(default_factory=list)  # 방문 순서대로
 
 
@@ -170,10 +171,11 @@ class ItineraryRepository:
 # ---------------------------------------------------------------- DB 버전
 
 _ITINERARY_COLUMNS = (
-    "itinerary_id, owner_id, title, travel_date, end_date, created_at, updated_at, is_public, published_at"
+    "itinerary_id, owner_id, title, travel_date, end_date, thumbnail_place_id, created_at, updated_at, "
+    "is_public, published_at"
 )
 _ITEM_COLUMNS = "item_id, itinerary_id, place_id, memo, visited_at, created_at"
-_UPDATABLE = {"title", "travel_date", "end_date", "is_public", "published_at"}
+_UPDATABLE = {"title", "travel_date", "end_date", "thumbnail_place_id", "is_public", "published_at"}
 _ITEM_UPDATABLE = {"memo", "visited_at"}
 
 
@@ -225,6 +227,7 @@ class PostgresItineraryRepository:
                 title=row["title"],
                 travel_date=row["travel_date"],
                 end_date=row["end_date"],
+                thumbnail_place_id=row["thumbnail_place_id"],
                 created_at=row["created_at"],
                 updated_at=row["updated_at"],
                 is_public=row["is_public"],

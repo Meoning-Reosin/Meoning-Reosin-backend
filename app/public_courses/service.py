@@ -22,6 +22,7 @@ from app.itineraries import errors as _itinerary_errors  # noqa: F401  ITINERARY
 from app.itineraries.repository import Itinerary, ItineraryRepository
 from app.places.repository import PlaceRepository, pick
 from app.public_courses import errors as _errors  # noqa: F401  오류 코드 등록
+from app.itineraries.cover import chosen_place_id, cover_url
 from app.public_courses import schemas
 from app.public_courses.repository import CourseBookmarkRepository
 
@@ -112,6 +113,8 @@ class PublicCourseService:
         mine = self.itineraries.create(user_id, course.title, None)
         for place_id in place_ids:
             self.itineraries.add_item(mine.id, place_id, None)
+        if chosen_place_id(course) in place_ids:  # 대표 사진도 그대로 (복사본이라 나중에 바꿔도 원래 코스는 그대로)
+            self.itineraries.update(mine.id, thumbnail_place_id=chosen_place_id(course))
         return schemas.CopyResponse(itinerary_id=mine.id, added_count=len(place_ids))
 
     # ------------------------------------------------------------------ 공통
@@ -182,7 +185,7 @@ class PublicCourseService:
             course_id=course.id,
             title=course.title,
             author=self._author(course),
-            thumbnail_url=stops[0].thumbnail_url if stops else None,
+            thumbnail_url=cover_url(course, self.places),
             place_count=len(stops),
             place_names=[s.name for s in stops[:PREVIEW_PLACE_NAMES]],
             total_minutes=visit + walk,
@@ -199,6 +202,7 @@ class PublicCourseService:
             course_id=course.id,
             title=course.title,
             author=self._author(course),
+            thumbnail_url=cover_url(course, self.places),
             place_count=len(stops),
             total_visit_minutes=visit,
             total_walk_minutes=walk,

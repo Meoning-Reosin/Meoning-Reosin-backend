@@ -21,6 +21,7 @@ from datetime import datetime
 from app.auth.repository import UserRepository
 from app.directions.legs import LegFinder, route_source
 from app.course_feed import schemas
+from app.itineraries.cover import cover_url
 from app.itineraries.repository import Itinerary, ItineraryRepository
 from app.places.repository import Course, Place, PlaceRepository, pick
 from app.public_courses.repository import CourseBookmarkRepository
@@ -150,7 +151,7 @@ class CourseFeedService:
                 user_id=course.owner_id,
                 profile_image_url=user.profile_image_url if user else None,
             ),
-            thumbnail_url=None,
+            thumbnail_url=cover_url(course, self.places),
             places=places,
             lang=lang,
             bookmark_count=self.bookmarks.count(course.id),

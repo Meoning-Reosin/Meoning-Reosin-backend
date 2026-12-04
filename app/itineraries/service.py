@@ -20,6 +20,7 @@ from app.directions.legs import LegFinder, route_source
 from app.directions.map_links import transit_links
 from app.itineraries import errors as _errors  # noqa: F401  오류 코드 등록
 from app.itineraries import schemas
+from app.itineraries.cover import chosen_place_id, cover_url
 from app.itineraries.members import MemberRepository, Role, get_accessible, role_of
 from app.itineraries.repository import Itinerary, ItineraryRepository
 from app.moderation.client import TextModerator, WordListModerator, check_text
@@ -66,6 +67,7 @@ class ItineraryService:
                 title=it.title,
                 travel_date=it.travel_date,
                 end_date=it.end_date,
+                thumbnail_url=cover_url(it, self.places),
                 item_count=len(it.items),
                 my_role=role_of(it, user_id, self.members),
                 member_count=1 + self.members.count(it.id),
@@ -118,6 +120,11 @@ class ItineraryService:
         if (travel, end) != (itinerary.travel_date, itinerary.end_date):
             _check_dates(travel, end)
             changes |= {"travel_date": travel, "end_date": end}
+        if "thumbnail_place_id" in body.model_fields_set:
+            pid = body.thumbnail_place_id
+            if pid is not None and not any(item.place_id == pid for item in itinerary.items):
+                raise AppError("THUMBNAIL_PLACE_NOT_IN_ITINERARY")
+            changes["thumbnail_place_id"] = pid
         if changes:
             itinerary = self.repo.update(itinerary.id, **changes)
         return self.detail(itinerary, lang=lang, role=role)
@@ -255,6 +262,8 @@ class ItineraryService:
             title=itinerary.title,
             travel_date=itinerary.travel_date,
             end_date=itinerary.end_date,
+            thumbnail_place_id=chosen_place_id(itinerary),
+            thumbnail_url=cover_url(itinerary, self.places),
             my_role=role,
             is_public=itinerary.is_public,
             member_count=1 + self.members.count(itinerary.id),  # 만든 사람 + 참여자

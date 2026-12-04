@@ -60,6 +60,16 @@ def test_end_date(stores):
     assert repo.get(it.id).end_date == date(2026, 12, 21)
 
 
+def test_thumbnail_place(stores):
+    users, repo = stores
+    it = repo.create(make_user(users).id, "대표 사진", None)
+    assert it.thumbnail_place_id is None
+    repo.update(it.id, thumbnail_place_id=3)
+    assert repo.get(it.id).thumbnail_place_id == 3
+    repo.update(it.id, thumbnail_place_id=None)
+    assert repo.get(it.id).thumbnail_place_id is None
+
+
 def test_publish_fields(stores):
     users, repo = stores
     it = repo.create(make_user(users).id, "공개할 일정", None)

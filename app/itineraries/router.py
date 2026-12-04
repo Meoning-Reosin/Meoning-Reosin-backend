@@ -3,7 +3,7 @@
 23. GET    /api/v1/itineraries                               내 일정 목록 (?place_id= 로 "이미 담김" 표시, ?month= 달력)
 24. POST   /api/v1/itineraries                               일정 만들기
 25. GET    /api/v1/itineraries/{itinerary_id}                일정 보기 (?lat=&lng= 로 현재 위치에서 거리)
-26. PATCH  /api/v1/itineraries/{itinerary_id}                이름·날짜(여행 날짜·종료일) 고치기
+26. PATCH  /api/v1/itineraries/{itinerary_id}                이름·날짜(여행 날짜·종료일)·대표 사진 고치기
 27. DELETE /api/v1/itineraries/{itinerary_id}                일정 지우기
 28. POST   /api/v1/itineraries/items                         장소를 일정에 담기
 29. PATCH  /api/v1/itineraries/{itinerary_id}/items/{item_id} 순서·메모·방문 체크

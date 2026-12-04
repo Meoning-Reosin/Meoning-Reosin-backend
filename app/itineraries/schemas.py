@@ -37,6 +37,9 @@ class ItineraryUpdateRequest(BaseModel):
     title: str | None = Field(None, min_length=1, max_length=50)
     travel_date: date | None = None  # null을 보내면 날짜를 지움 (종료일도 함께 지워짐)
     end_date: date | None = None  # null을 보내면 종료일만 지움 (하루짜리로)
+    thumbnail_place_id: int | None = Field(
+        None, description="대표 사진으로 쓸 장소 (이 일정에 담긴 장소). null을 보내면 선택 해제 (첫 장소 사진)"
+    )
 
     @field_validator("title", mode="before")
     @classmethod
@@ -78,6 +81,7 @@ class ItinerarySummary(BaseModel):
     title: str
     travel_date: date | None  # 첫날
     end_date: date | None  # 마지막 날 (하루짜리·날짜 없음은 null)
+    thumbnail_url: str | None  # 대표 사진 (고른 장소 사진, 없으면 첫 장소 사진)
     item_count: int
     my_role: Role
     member_count: int  # 만든 사람 포함 함께하는 사람 수
@@ -125,6 +129,8 @@ class ItineraryDetail(BaseModel):
     title: str
     travel_date: date | None  # 첫날
     end_date: date | None  # 마지막 날 (하루짜리·날짜 없음은 null)
+    thumbnail_place_id: int | None  # 대표 사진으로 고른 장소. 안 골랐으면 null
+    thumbnail_url: str | None  # 대표 사진 (고른 장소 사진, 없으면 첫 장소 사진)
     my_role: Role
     is_public: bool
     member_count: int  # 만든 사람 포함 함께하는 사람 수

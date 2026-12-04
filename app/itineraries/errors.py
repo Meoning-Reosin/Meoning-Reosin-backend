@@ -32,6 +32,10 @@ _ERRORS = {
             "en": "The end date must be on or after the travel date, and needs a travel date.",
         },
     ),
+    "THUMBNAIL_PLACE_NOT_IN_ITINERARY": (
+        status.HTTP_400_BAD_REQUEST,
+        {"ko": "대표 사진은 이 일정에 담긴 장소 중에서 고를 수 있습니다.", "en": "Pick the cover photo from places in this itinerary."},
+    ),
 }
 
 register_errors(_ERRORS)
