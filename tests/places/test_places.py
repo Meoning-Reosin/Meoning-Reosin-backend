@@ -19,7 +19,7 @@ from app.core.geo import distance_m, walk_minutes
 from app.core.security import ACCESS_COOKIE, create_token
 from app.main import app
 from app.places.bookmark_reader import EmptyBookmarkReader, get_bookmark_reader
-from app.places.repository import DATA_FILE, PlaceRepository
+from app.places.repository import DATA_FILE, PlaceRepository, get_place_repository
 from app.places.service import KST, PlaceService
 
 PLACES = "/api/v1/places"
@@ -235,6 +235,41 @@ def test_operating_info_shape(env):
     assert body["last_admission"] == "17:30" and isinstance(body["is_open_now"], bool)
 
 
+def blank_repository() -> PlaceRepository:
+    """DB처럼 글자 칸이 비어 있는 데이터: 3번 장소의 운영 문구, 1번 코스의 부제·설명, 카테고리 설명.
+
+    DB에서 읽을 때 빈 칸은 {}가 된다 (repository._loc, _operating).
+    """
+    data = json.loads(DATA_FILE.read_text(encoding="utf-8"))
+    place = next(p for p in data["places"] if p["id"] == 3)
+    for name in ("opening_hours", "closed_days", "admission_fee", "reservation"):
+        place["operating"][name] = {}
+    course = next(c for c in data["courses"] if c["id"] == 1)
+    course["subtitle"] = {}
+    course["description"] = {}
+    for category in data["categories"]:
+        category["description"] = {}
+    return PlaceRepository(data)
+
+
+def test_categories_with_blank_description_is_null(env):
+    """카테고리 설명이 비어 있어도 목록이 500이 아니라 null로 준다 (배포 DB에서 500이 났던 경우)."""
+    app.dependency_overrides[get_place_repository] = blank_repository
+    response = env.client.get("/api/v1/categories")
+    assert response.status_code == 200
+    assert all(item["description"] is None for item in response.json()["items"])
+
+
+def test_operating_info_with_blank_text_is_null(env):
+    """운영 문구가 비어 있어도 500이 아니라 null로 준다 (배포 DB에서 500이 났던 경우)."""
+    app.dependency_overrides[get_place_repository] = blank_repository
+    response = env.client.get(f"{PLACES}/3/operating-info")
+    assert response.status_code == 200
+    body = response.json()
+    assert [body[k] for k in ("opening_hours", "closed_days", "admission_fee", "reservation")] == [None] * 4
+    assert isinstance(body["is_open_now"], bool)
+
+
 def make_service(now: datetime) -> PlaceService:
     return PlaceService(PlaceRepository.from_file(), EmptyBookmarkReader(), clock=lambda: now)
 
@@ -312,6 +347,17 @@ def test_course_detail_total_minutes(env):
     # 목록의 총 소요 시간과 상세의 값이 같아야 한다
     listed = env.client.get("/api/v1/courses").json()["items"][0]
     assert listed["total_minutes"] == body["total_minutes"]
+
+
+def test_course_with_blank_text_is_null(env):
+    """코스 부제·설명이 비어 있어도 목록·상세가 500이 아니라 null로 준다 (배포 DB에서 500이 났던 경우)."""
+    app.dependency_overrides[get_place_repository] = blank_repository
+    listed = env.client.get("/api/v1/courses")
+    assert listed.status_code == 200
+    assert listed.json()["items"][0]["subtitle"] is None
+    detail = env.client.get("/api/v1/courses/1")
+    assert detail.status_code == 200
+    assert detail.json()["subtitle"] is None and detail.json()["description"] is None
 
 
 def test_unknown_course_is_404(env):

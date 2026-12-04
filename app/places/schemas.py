@@ -88,11 +88,12 @@ class PlaceDetail(BaseModel):
 
 # --- 13. 운영 정보 ---
 class OperatingInfoResponse(BaseModel):
-    opening_hours: str
+    # 문구는 장소마다 아직 비어 있을 수 있다 (DB 칸이 비었고 관광공사 정보도 없을 때). 비어 있으면 null
+    opening_hours: str | None
     last_admission: str | None
-    closed_days: str
-    admission_fee: str
-    reservation: str
+    closed_days: str | None
+    admission_fee: str | None
+    reservation: str | None
     expected_visit_minutes: int
     is_open_now: bool
     source: str | None
@@ -128,7 +129,7 @@ class CategoryItem(BaseModel):
     category_id: int
     name: str
     name_en: str
-    description: str
+    description: str | None  # DB에 설명이 없으면 null
     group: Group
 
 
@@ -141,7 +142,7 @@ class CourseCard(BaseModel):
     course_id: int
     title: str
     title_en: str
-    subtitle: str
+    subtitle: str | None  # DB에 부제가 없으면 null
     group: Group
     thumbnail_url: str | None
     place_count: int
@@ -170,7 +171,7 @@ class CourseDetail(BaseModel):
     course_id: int
     title: str
     title_en: str
-    subtitle: str
-    description: str
+    subtitle: str | None  # DB에 부제·설명이 없으면 null
+    description: str | None
     places: list[CoursePlace]
     total_minutes: int
