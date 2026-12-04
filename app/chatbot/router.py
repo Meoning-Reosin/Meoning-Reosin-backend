@@ -9,6 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 
 from app.chatbot import schemas
+from app.chatbot.rag import ChatRag, get_chat_rag
 from app.chatbot.service import ChatbotService
 from app.core.errors import get_language
 from app.places.repository import PlaceRepository, get_place_repository
@@ -16,8 +17,11 @@ from app.places.repository import PlaceRepository, get_place_repository
 router = APIRouter(prefix="/api/v1/chat", tags=["해치 챗봇"])
 
 
-def get_chatbot_service(places: Annotated[PlaceRepository, Depends(get_place_repository)]) -> ChatbotService:
-    return ChatbotService(places)
+def get_chatbot_service(
+    places: Annotated[PlaceRepository, Depends(get_place_repository)],
+    rag: Annotated[ChatRag | None, Depends(get_chat_rag)],
+) -> ChatbotService:
+    return ChatbotService(places, rag=rag)
 
 
 Service = Annotated[ChatbotService, Depends(get_chatbot_service)]
@@ -32,5 +36,6 @@ def list_questions(service: Service, lang: Lang):
 
 @router.post("", response_model=schemas.ChatResponse)
 def ask(body: schemas.ChatRequest, service: Service, lang: Lang):
-    """정해 둔 답 + 장소 카드 + 바로 가기. 알맞은 답이 없으면 기본 안내와 is_fallback=true."""
+    """질문 버튼은 정해 둔 답, 직접 쓴 글은 AI 답(설정이 있을 때) 또는 정해 둔 답.
+    장소 카드와 바로 가기를 붙인다. 알맞은 답이 없으면 기본 안내와 is_fallback=true, 콘텐츠 필터에 걸리면 is_blocked=true."""
     return service.ask(body, lang=lang)

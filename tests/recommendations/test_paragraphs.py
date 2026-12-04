@@ -58,3 +58,10 @@ def test_closest_pairs_without_paragraphs_on_either_side():
     assert store().closest_pairs(1, 99, 2, "script", MODEL) == []
     assert store().closest_pairs(99, 1, 2, "script", MODEL) == []
     assert store().closest_pairs(1, 7, 2, "script", "other") == []
+
+
+def test_search_looks_at_every_place_within_source_and_model():
+    found = store().search(unit([1, 0, 0]), 3, "script", MODEL)
+    assert [p.paragraph_id for p in found] == [1, 5, 4]  # 환구단 건물, 배재학당 건물, 배재학당 연도 (장소를 가리지 않음)
+    assert all(p.source == "script" for p in found)  # 다른 모델 버전(6)·다른 원본(7)은 섞이지 않음
+    assert store().search(unit([1, 0, 0]), 3, "script", "other") == []

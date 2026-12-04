@@ -36,7 +36,7 @@ def unit(v):
 @pytest.fixture
 def engine(monkeypatch):
     eng = create_engine(sqlalchemy_url(URL))
-    for name in ("_NEAREST", "_CLOSEST_PAIRS"):
+    for name in ("_NEAREST", "_CLOSEST_PAIRS", "_SEARCH"):
         sql = re.sub(r"\bplace_paragraph\b", TABLE, str(getattr(paragraphs, name)))
         monkeypatch.setattr(paragraphs, name, text(sql))
     with eng.begin() as conn:
@@ -100,3 +100,11 @@ def test_postgres_matches_python(engine):
     assert all(a.place_id == 1 and b.place_id == 7 and a.source == b.source == "script" for a, b in got_pairs)
     assert pg.closest_pairs(1, 99, 3, "script", MODEL) == []
     assert pg.closest_pairs(1, 7, 3, "script", "other") == []
+
+    # 모든 장소에서 벡터와 가까운 k개 (챗봇)
+    got = pg.search(query, 5, "script", MODEL)
+    want = mem.search(query, 5, "script", MODEL)
+    assert [p.paragraph_id for p in got] == [p.paragraph_id for p in want]
+    assert [p.similarity for p in got] == pytest.approx([p.similarity for p in want], abs=1e-5)
+    assert all(p.source == "script" for p in got)
+    assert pg.search(query, 5, "script", "other") == []

@@ -8,6 +8,7 @@ DB 테이블 place_paragraph (AI 레포 description/load_paragraphs.py가 채움
 검색은 두 가지다. 둘 다 같은 source·model_version의 문단끼리만 비교한다.
 - nearest: 한 장소의 문단 중에서 어떤 벡터(칩 태그의 임베딩)와 가장 가까운 k개 (시대·건물·종교 칩)
 - closest_pairs: 두 장소의 문단끼리 가장 가까운 짝 k개 (지역 칩, 칩 없음)
+- search: 모든 장소의 문단 중에서 어떤 벡터(챗봇 질문의 임베딩)와 가장 가까운 k개 (해치 챗봇, app/chatbot/rag.py)
 
 벡터가 모두 길이 1이라 pgvector의 코사인 "거리" <=> 로 1 - 거리 = 유사도. 비교는 DB(pgvector)가 한다
 (axis_vectors.py, 사진 인식 references.py와 같게). paragraph_id는 AI 레포가 문단을 다시 넣을 때마다 바뀌므로
@@ -55,6 +56,17 @@ _NEAREST = text(
     """
 )
 
+_SEARCH = text(
+    """
+    SELECT paragraph_id, place_id, source, seq, content_ko,
+           1 - (embedding <=> CAST(:vector AS vector)) AS similarity
+    FROM place_paragraph
+    WHERE source = :source AND model_version = :model_version
+    ORDER BY embedding <=> CAST(:vector AS vector), paragraph_id
+    LIMIT :k
+    """
+)
+
 # a = A 장소의 문단, b = B 장소의 같은 source·모델 버전 문단
 _CLOSEST_PAIRS = text(
     """
@@ -81,6 +93,14 @@ class PostgresParagraphs:
             return [
                 Paragraph(int(pid), int(plc), src, int(seq), content, float(sim))
                 for pid, plc, src, seq, content, sim in conn.execute(_NEAREST, params)
+            ]
+
+    def search(self, vector: list[float], k: int, source: str, model_version: str) -> list[Paragraph]:
+        params = {"vector": to_pgvector(vector), "k": k, "source": source, "model_version": model_version}
+        with self.engine.connect() as conn:
+            return [
+                Paragraph(int(pid), int(plc), src, int(seq), content, float(sim))
+                for pid, plc, src, seq, content, sim in conn.execute(_SEARCH, params)
             ]
 
     def closest_pairs(
@@ -131,6 +151,12 @@ class InMemoryParagraphs:
 
     def nearest(self, place_id: int, vector: list[float], k: int, source: str, model_version: str) -> list[Paragraph]:
         scored = [(_cosine(vector, r.embedding), r) for r in self._rows(place_id, source, model_version)]
+        scored.sort(key=lambda s: (-s[0], s[1].paragraph_id))
+        return [self._paragraph(r, sim) for sim, r in scored[:k]]
+
+    def search(self, vector: list[float], k: int, source: str, model_version: str) -> list[Paragraph]:
+        rows = [r for r in self.rows if r.source == source and r.model_version == model_version]
+        scored = [(_cosine(vector, r.embedding), r) for r in rows]
         scored.sort(key=lambda s: (-s[0], s[1].paragraph_id))
         return [self._paragraph(r, sim) for sim, r in scored[:k]]
 
