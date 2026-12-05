@@ -17,7 +17,7 @@ from app.places.repository import PlaceRepository, get_place_repository
 from app.recognitions import config
 from app.recognitions import errors as _errors  # noqa: F401  오류 코드 등록
 from app.recognitions.client import Recognizer, get_recognizer
-from app.recognitions.convert import ImageConvertError, heic_to_jpeg
+from app.recognitions.convert import ImageConvertError, shrink_for_recognition
 from app.recognitions.image_type import detect_image_type
 from app.recognitions.repository import RecognitionLogRepository, get_recognition_log_repository
 from app.recognitions.schemas import RecognitionResponse, SelectionRequest
@@ -60,10 +60,10 @@ async def recognize(
     if detect_image_type(data) is None:
         raise AppError("UNSUPPORTED_IMAGE_TYPE")
 
-    # 아이폰 HEIC는 Azure가 받지 않으므로 JPEG로 바꾼다. 바꾸기와 실제 인식(Azure 호출, DB 검색)은
-    # 오래 걸리므로 이벤트 루프를 막지 않도록 별도 스레드에서 실행
+    # 큰 사진은 긴 변 1024px JPEG로 줄인다 (Azure 인식이 빨라짐, 점수는 같음). 아이폰 HEIC도 여기서 JPEG가 된다.
+    # 줄이기와 실제 인식(Azure 호출, DB 검색)은 오래 걸리므로 이벤트 루프를 막지 않도록 별도 스레드에서 실행
     try:
-        data = await run_in_threadpool(heic_to_jpeg, data)
+        data = await run_in_threadpool(shrink_for_recognition, data)
     except ImageConvertError as e:
         raise AppError("IMAGE_UNREADABLE") from e
     return await run_in_threadpool(
