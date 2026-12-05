@@ -1,10 +1,12 @@
 """프로필 사진 바꾸기·지우기 테스트 (API 41, 42). 진짜 폴더 대신 테스트용 임시 폴더에 저장한다."""
 
 from datetime import timedelta
+from io import BytesIO
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app.auth.profile_images import (
     URL_PREFIX,
@@ -16,7 +18,7 @@ from app.auth.repository import UserRepository, get_user_repository
 from app.core.config import Settings, get_settings
 from app.core.security import ACCESS_COOKIE, create_token
 from app.main import app
-from tests.recognitions.test_convert import make_heic
+from tests.recognitions.test_convert import make_heic, make_image
 
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 32
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
@@ -71,6 +73,14 @@ def test_heic_is_saved_as_jpeg(env):
     assert url.endswith(".jpg")
     saved = next(env.dir.iterdir()).read_bytes()
     assert saved.startswith(b"\xff\xd8\xff")
+    assert Image.open(BytesIO(saved)).size == (512, 384)
+
+
+def test_big_photo_is_saved_small(env):
+    url = put(env.client, make_image("PNG", (2000, 1000))).json()["profile_image_url"]
+    assert url.endswith(".jpg")  # 큰 PNG는 512px JPEG로
+    saved = next(env.dir.iterdir()).read_bytes()
+    assert Image.open(BytesIO(saved)).size == (512, 256)
 
 
 def test_upload_rules(env):
