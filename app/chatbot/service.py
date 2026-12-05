@@ -1,13 +1,15 @@
 """해치 챗봇 (BOT-01·BOT-02, 명세서 39·59번). 미결 사항 Q-24, Q-44.
 
 답 고르는 순서
-1. question_id를 보냈으면(질문 버튼) 그 질문의 정해 둔 답. AI를 쓰지 않는다.
-2. 직접 쓴 글은 AI 답기가 있으면(Azure OpenAI·DB 설정, rag.py) AI가 근거 문단·장소 정보·앱 기능 안내로 답한다.
+1. question_id를 보냈으면(질문 버튼) 그 질문의 정해 둔 답. AI도 비속어 검사도 쓰지 않는다.
+2. 직접 쓴 글은 먼저 비속어 검사 (app/moderation, 칸 이름 "chat"). 걸리면 정해 둔 거절 답 (is_blocked=true).
+   이번 글만 검사하고 앞선 대화(history)는 검사하지 않는다.
+3. 직접 쓴 글은 AI 답기가 있으면(Azure OpenAI·DB 설정, rag.py) AI가 근거 문단·장소 정보·앱 기능 안내로 답한다.
    - Azure 콘텐츠 필터에 걸리면 정해 둔 거절 답 (is_blocked=true)
-   - 그 밖에 실패하면(연결, 검증) 아래 3~5로 대체
-3. 글자에서 질문 키워드를 찾아 가장 많이 맞는 질문. 같으면 앞 번호.
-4. 질문은 못 찾았지만 장소 이름이 들어 있으면 그 장소 소개 (키워드 연결). 예: "딜쿠샤 알려줘"
-5. 다 아니면 기본 안내 (is_fallback=true).
+   - 그 밖에 실패하면(연결, 검증) 아래 4~6으로 대체
+4. 글자에서 질문 키워드를 찾아 가장 많이 맞는 질문. 같으면 앞 번호.
+5. 질문은 못 찾았지만 장소 이름이 들어 있으면 그 장소 소개 (키워드 연결). 예: "딜쿠샤 알려줘"
+6. 다 아니면 기본 안내 (is_fallback=true).
 
 질문 중 dynamic이 있는 것은 장소 카드를 붙인다 (AI 답이 그 기능을 골랐을 때도 같다).
 - nearby: 기준 위치(lat·lng → 글에 나온 장소 → 장소 화면의 place_id)에서 가까운 3곳
@@ -26,6 +28,7 @@ from app.chatbot import config, schemas
 from app.chatbot.rag import ChatRag, RagAnswer
 from app.core.errors import AppError
 from app.core.geo import distance_m, walk_minutes
+from app.moderation.client import TextModerator, WordListModerator, is_blocked
 from app.places import errors as _place_errors  # noqa: F401  PLACE_NOT_FOUND, INVALID_LOCATION 등록
 from app.places.repository import Place, PlaceRepository, pick
 from app.recommendations.azure_openai import ContentFiltered
@@ -54,11 +57,13 @@ class ChatbotService:
         places: PlaceRepository,
         data: dict | None = None,
         rag: ChatRag | None = None,
+        moderator: TextModerator | None = None,
     ) -> None:
         self.places = places
         self.data = data or load_questions()
         self.by_id = {q["id"]: q for q in self.data["questions"]}
         self.rag = rag  # None이면 정해 둔 답만
+        self.moderator = moderator or WordListModerator()  # 직접 쓴 질문 비속어 검사
 
     # ------------------------------------------------------------------ 59. 질문 버튼
     def questions(self, *, lang: str) -> schemas.QuestionListResponse:
@@ -81,6 +86,8 @@ class ChatbotService:
         if body.question_id is not None:  # 질문 버튼: 정해 둔 답
             question = self.by_id.get(body.question_id)
         else:  # 직접 쓴 글
+            if is_blocked(self.moderator, body.message, "chat"):  # AI를 부르기 전에 막는다
+                return self._blocked(lang)
             if self.rag is not None:
                 places = {p.id: p for p in self.places.list_places()}
                 try:

@@ -1,13 +1,14 @@
-"""비속어 검사 (닉네임, 일정 이름, 메모, 일정 대화).
+"""비속어 검사 (닉네임, 일정 이름, 메모, 일정 대화, 챗봇 질문).
 
 검사기 두 가지 (get_moderator가 고름)
 - WordListModerator: 금칙어 목록(config.py). MODERATION_URL이 없을 때, 테스트, 모델 서버 장애 때.
 - RemoteModerator: ML 파트의 모델 서버에 묻는다 (POST {"text", "field"} → {"blocked", "labels", "score", "model_version"}).
-  field는 어느 칸인지(nickname, title, memo, content). 모델 서버가 칸마다 모델을 쓸지 정한다 (지금은 닉네임만).
+  field는 어느 칸인지(nickname, title, memo, content, chat). 모델 서버가 칸마다 모델을 쓸지 정한다 (지금은 nickname, chat).
   금칙어 목록도 함께 적용한다. 모델 서버가 죽었거나 늦거나 이상한 답을 주면 경고 로그를 남기고
   금칙어 목록 결과만 쓴다 (모델 장애로 가입·일정 만들기가 막히지 않게).
 
 service는 check_text(moderator, text, field)만 부른다. 걸리면 AppError("INAPPROPRIATE_TEXT", field=...).
+챗봇은 400 대신 정해 둔 거절 답을 주려고 is_blocked(moderator, text, "chat")를 부른다.
 """
 
 import logging
