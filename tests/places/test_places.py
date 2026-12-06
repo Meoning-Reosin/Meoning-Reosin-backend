@@ -386,3 +386,10 @@ def test_unknown_course_is_404(env):
     response = env.client.get("/api/v1/courses/99", headers={"Accept-Language": "en"})
     assert response.status_code == 404
     assert response.json()["detail"] == {"code": "COURSE_NOT_FOUND", "message": "Course not found."}
+
+
+def test_list_response_is_gzipped_when_asked(env):
+    """장소 목록처럼 큰 응답은 gzip으로 줄여 보낸다 (지도가 100개씩 받을 때 전송 시간을 줄이려고)."""
+    response = env.client.get(PLACES, params={"size": 10}, headers={"Accept-Encoding": "gzip"})
+    assert response.status_code == 200 and response.headers.get("content-encoding") == "gzip"
+    assert response.json()["total"] == 10  # 테스트 클라이언트가 풀어서 읽는다

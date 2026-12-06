@@ -81,7 +81,10 @@ class PublicCourseService:
         start = (page - 1) * size
         shown = courses[start : start + size]  # 카드는 응답에 나가는 코스만 만든다
         mine = self._my_course_ids(user_id)
-        cards = [self._card(c, user_id, lang, totals, mine, recent.get(c.id, 0) if period else None) for c in shown]
+        authors = self.users.profiles(c.owner_id for c in shown)
+        cards = [
+            self._card(c, user_id, lang, totals, mine, authors, recent.get(c.id, 0) if period else None) for c in shown
+        ]
         return schemas.PublicCourseListResponse(
             items=cards, page=page, size=size, total=len(courses), ranking_period=period
         )
@@ -108,7 +111,9 @@ class PublicCourseService:
         start = (page - 1) * size
         totals = self.bookmarks.counts()
         mine = {c.id for c in courses}  # 찜한 코스 목록이라 모두 내가 찜한 것
-        cards = [self._card(c, user_id, lang, totals, mine) for c in courses[start : start + size]]
+        shown = courses[start : start + size]
+        authors = self.users.profiles(c.owner_id for c in shown)
+        cards = [self._card(c, user_id, lang, totals, mine, authors) for c in shown]
         return schemas.PublicCourseListResponse(
             items=cards, page=page, size=size, total=len(courses), ranking_period=None
         )
@@ -145,8 +150,11 @@ class PublicCourseService:
         """방문 순서대로, 장소 데이터에 있는 장소만."""
         return [item.place_id for item in itinerary.items if self.places.get_place(item.place_id) is not None]
 
-    def _author(self, itinerary: Itinerary) -> schemas.Author:
-        user = self.users.get(itinerary.owner_id)
+    def _author(self, itinerary: Itinerary, authors: dict | None = None) -> schemas.Author:
+        """작성자. 목록은 미리 한 번에 받은 authors를 쓰고, 상세는 한 명만 가볍게 읽는다."""
+        if authors is None:
+            authors = self.users.profiles([itinerary.owner_id])
+        user = authors.get(itinerary.owner_id)
         return schemas.Author(
             user_id=itinerary.owner_id,
             nickname=user.nickname if user else "",
@@ -193,14 +201,15 @@ class PublicCourseService:
         lang: str,
         totals: dict[int, int],
         mine: set[int],
+        authors: dict,
         period_count: int | None = None,
     ) -> schemas.PublicCourseCard:
-        """목록 카드 한 장. 찜 수(totals)와 내가 찜한 코스(mine)는 부르는 쪽이 한 번에 받아 넘긴다."""
+        """목록 카드 한 장. 찜 수(totals), 내가 찜한 코스(mine), 작성자(authors)는 부르는 쪽이 한 번에 받아 넘긴다."""
         stops, visit, walk, _ = self._route(course, lang, wait=False)  # 목록 카드
         return schemas.PublicCourseCard(
             course_id=course.id,
             title=course.title,
-            author=self._author(course),
+            author=self._author(course, authors),
             thumbnail_url=cover_url(course, self.places),
             place_count=len(stops),
             place_names=[s.name for s in stops[:PREVIEW_PLACE_NAMES]],

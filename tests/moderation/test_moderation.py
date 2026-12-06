@@ -164,6 +164,7 @@ def test_itinerary_title_and_memo(itinerary_env):  # noqa: F811
     assert detail["title"] == "정동 산책" and len(detail["items"]) == 1 and detail["items"][0]["memo"] is None
 
 
+@pytest.mark.usefixtures("extensions")  # 확장안(일정 채팅)
 def test_message_content(itinerary_env):  # noqa: F811
     client = client_for(itinerary_env)
     itinerary_id = new_itinerary(client)

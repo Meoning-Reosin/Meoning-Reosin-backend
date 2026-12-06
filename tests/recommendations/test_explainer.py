@@ -388,3 +388,50 @@ def test_api_relation_region_chip_needs_no_tag(client):
     use_explainer(make()[0])
     body = client.get(f"{PLACES}/{A}/relations/{B}", params={"chip_axis": "region"}).json()
     assert body["is_fallback"] is False
+
+
+# ---------------------------------------------------------------- 만든 설명을 기억해 두기 (같은 두 장소를 다시 보면 LLM을 안 부름)
+
+
+def test_cached_explainer_reuses_explanations():
+    from app.recommendations.explainer import CachedExplainer, Explanation, ExplanationCache
+
+    calls = []
+
+    class Inner:
+        def explain(self, a_id, a_name, b_id, b_name, *, lang, chip):
+            calls.append((a_id, b_id, lang, chip))
+            return None if b_id == 99 else Explanation(text=f"{a_name}→{b_name}", topic=None, references=[])
+
+    now = [0.0]
+    cache = ExplanationCache(ttl_seconds=60, max_items=2, clock=lambda: now[0])
+    explainer = CachedExplainer(Inner(), cache)
+    era = Chip("era", "조선")
+
+    first = explainer.explain(2, "광화문", 12, "경회루", lang="ko", chip=None)
+    assert explainer.explain(2, "광화문", 12, "경회루", lang="ko", chip=None) is first
+    assert len(calls) == 1  # 두 번째는 기억한 것
+    explainer.explain(2, "광화문", 12, "경회루", lang="en", chip=None)  # 언어가 다르면 따로
+    explainer.explain(2, "광화문", 12, "경회루", lang="ko", chip=era)  # 칩이 다르면 따로
+    assert len(calls) == 3
+
+    assert explainer.explain(2, "광화문", 99, "없음", lang="ko", chip=None) is None
+    explainer.explain(2, "광화문", 99, "없음", lang="ko", chip=None)
+    assert len(calls) == 5  # 실패(None)는 기억하지 않고 다시 만들어 본다
+
+    explainer.explain(2, "광화문", 12, "경회루", lang="ko", chip=era)  # 가장 최근 것은 남아 있다 (최대 2개)
+    assert len(calls) == 5
+    now[0] = 61  # 기억 시간이 지나면 다시 만든다
+    explainer.explain(2, "광화문", 12, "경회루", lang="ko", chip=era)
+    assert len(calls) == 6
+
+
+def test_get_explainer_wraps_rag_with_shared_cache(monkeypatch):
+    from app.recommendations import explainer as module
+
+    monkeypatch.setattr(module, "use_rag", lambda: True)
+    monkeypatch.setattr(module, "get_engine", lambda: None)
+    monkeypatch.setattr(module, "_azure_client", lambda: object())
+    first, second = module.get_explainer(), module.get_explainer()
+    assert isinstance(first, module.CachedExplainer) and isinstance(first.inner, RagExplainer)
+    assert first.cache is second.cache  # 요청마다 설명기를 새로 만들어도 기억은 함께 쓴다

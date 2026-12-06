@@ -41,6 +41,14 @@ class User:
     oauth_refresh_token: str | None = None
 
 
+@dataclass(frozen=True)
+class Profile:
+    """다른 사람에게 보이는 회원 정보 (공개 코스 작성자 등)."""
+
+    nickname: str
+    profile_image_url: str | None
+
+
 class UserRepository:
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -51,6 +59,14 @@ class UserRepository:
 
     def get(self, user_id: int) -> User | None:
         return self._users.get(user_id)
+
+    def profiles(self, user_ids) -> dict[int, Profile]:
+        """여러 회원의 닉네임·프로필 사진을 한 번에. 없는 회원은 빠진다."""
+        return {
+            uid: Profile(user.nickname, user.profile_image_url)
+            for uid in set(user_ids)
+            if (user := self._users.get(uid)) is not None
+        }
 
     def get_by_provider(self, provider: str, provider_user_id: str) -> User | None:
         for user in self._users.values():
@@ -202,6 +218,17 @@ class PostgresUserRepository:
     def get(self, user_id: int) -> User | None:
         with self.engine.connect() as conn:
             return self._load(conn, "user_id = :id", {"id": user_id})
+
+    def profiles(self, user_ids) -> dict[int, Profile]:
+        """여러 회원의 닉네임·프로필 사진을 한 번에 (목록에서 회원마다 따로 묻지 않게). 없는 회원은 빠진다."""
+        ids = sorted(set(user_ids))
+        if not ids:
+            return {}
+        with self.engine.connect() as conn:
+            rows = conn.execute(
+                text("SELECT user_id, nickname, profile_image_url FROM users WHERE user_id = ANY(:ids)"), {"ids": ids}
+            )
+            return {uid: Profile(nickname, image) for uid, nickname, image in rows}
 
     def get_by_provider(self, provider: str, provider_user_id: str) -> User | None:
         with self.engine.connect() as conn:

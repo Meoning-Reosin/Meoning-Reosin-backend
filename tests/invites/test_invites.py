@@ -226,6 +226,7 @@ def test_leave(pair):
 # ---------------------------------------------------------------- 50~52. 대화
 
 
+@pytest.mark.usefixtures("extensions")  # 확장안(일정 채팅)
 def test_messages_flow(pair):
     r = pair.bob.post(f"{ITN}/{pair.walk}/messages", json={"content": "  환구단부터 갈까요?  "})
     assert r.status_code == 201
@@ -244,6 +245,7 @@ def test_messages_flow(pair):
     assert empty == {"items": [], "last_message_id": second["message_id"]}
 
 
+@pytest.mark.usefixtures("extensions")  # 확장안(일정 채팅)
 def test_message_rules(pair, env):
     assert pair.bob.post(f"{ITN}/{pair.walk}/messages", json={"content": "   "}).status_code == 422
     assert pair.bob.post(f"{ITN}/{pair.walk}/messages", json={"content": "가" * 501}).status_code == 422
@@ -252,6 +254,7 @@ def test_message_rules(pair, env):
     assert carol.get(f"{ITN}/{pair.walk}/messages").status_code == 403
 
 
+@pytest.mark.usefixtures("extensions")  # 확장안(일정 채팅)
 def test_conversations(pair):
     solo = new_walk(pair.alice, "혼자 산책", place_ids=())
     pair.bob.post(f"{ITN}/{pair.walk}/messages", json={"content": "안녕하세요"})
@@ -269,6 +272,7 @@ def test_conversations(pair):
 # ---------------------------------------------------------------- 탈퇴 (Q-33)
 
 
+@pytest.mark.usefixtures("extensions")  # 확장안(일정 채팅)
 def test_member_deletion_keeps_messages_as_former_member(pair):
     pair.bob.post(f"{ITN}/{pair.walk}/messages", json={"content": "먼저 갈게요"})
     assert pair.bob.delete("/api/v1/users/me").status_code == 204
@@ -278,8 +282,27 @@ def test_member_deletion_keeps_messages_as_former_member(pair):
     assert [m["nickname"] for m in members] == ["alice"]
 
 
+@pytest.mark.usefixtures("extensions")  # 확장안(일정 채팅)
 def test_owner_deletion_removes_walk_for_members(pair):
     assert pair.alice.delete("/api/v1/users/me").status_code == 204
     assert pair.bob.get(f"{ITN}/{pair.walk}").status_code == 404
     assert pair.bob.get(ITN).json()["total"] == 0
     assert pair.bob.get("/api/v1/conversations").json()["items"] == []
+
+
+
+# ---------------------------------------------------------------- 확장안: 일정 채팅은 연결하지 않음 (알림은 그대로)
+
+
+def test_chat_is_unplugged_but_notifications_stay(pair):
+    """일정 채팅 주소는 없고(404) 채팅 알림도 생기지 않는다. 참여 알림 등 나머지 알림은 그대로 (12-06)."""
+    for path in [f"{ITN}/{pair.walk}/messages", "/api/v1/conversations"]:
+        assert pair.alice.get(path).status_code == 404, path
+    assert pair.bob.post(f"{ITN}/{pair.walk}/messages", json={"content": "안녕"}).status_code == 404
+    paths = app.openapi()["paths"]
+    assert not any("messages" in p or "conversations" in p for p in paths)
+    assert "/api/v1/notifications" in paths and "/api/v1/users/me/notification-settings" in paths
+
+    items = pair.alice.get("/api/v1/notifications").json()["items"]
+    assert [n["type"] for n in items] == ["member_joined"]  # 밥이 들어온 알림은 오고, 메시지 알림은 없다
+    assert pair.alice.get("/api/v1/notifications/unread-count").status_code == 200
