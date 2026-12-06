@@ -102,3 +102,4 @@ def test_course_bookmark_counts_since(stores):
 
     assert bookmarks.counts_since(now - timedelta(days=1)) == {first.id: 2}
     assert bookmarks.counts_since(now - timedelta(days=7)) == {first.id: 2, second.id: 1}
+    assert bookmarks.counts() == {first.id: 2, second.id: 1}

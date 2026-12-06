@@ -73,15 +73,17 @@ class PublicCourseService:
         self, user_id: int | None, *, lang: str, page: int, size: int, period: str | None = None
     ) -> schemas.PublicCourseListResponse:
         courses = [c for c in self.itineraries.list_public() if self._place_ids(c)]
-        totals = {c.id: self.bookmarks.count(c.id) for c in courses}
+        totals = self.bookmarks.counts()  # 코스마다 묻지 않고 한 번에
         recent = self.bookmarks.counts_since(self.clock() - timedelta(days=PERIOD_DAYS[period])) if period else {}
         courses.sort(
-            key=lambda c: (-recent.get(c.id, 0), -totals[c.id], -c.published_at.timestamp(), -c.id)
+            key=lambda c: (-recent.get(c.id, 0), -totals.get(c.id, 0), -c.published_at.timestamp(), -c.id)
         )
-        cards = [self._card(c, user_id, lang, recent.get(c.id, 0) if period else None) for c in courses]
         start = (page - 1) * size
+        shown = courses[start : start + size]  # 카드는 응답에 나가는 코스만 만든다
+        mine = self._my_course_ids(user_id)
+        cards = [self._card(c, user_id, lang, totals, mine, recent.get(c.id, 0) if period else None) for c in shown]
         return schemas.PublicCourseListResponse(
-            items=cards[start : start + size], page=page, size=size, total=len(cards), ranking_period=period
+            items=cards, page=page, size=size, total=len(courses), ranking_period=period
         )
 
     def get_course(self, user_id: int | None, course_id: int, *, lang: str) -> schemas.PublicCourseDetail:
@@ -103,10 +105,12 @@ class PublicCourseService:
             for cid in self.bookmarks.list_itinerary_ids(user_id)
             if (c := self.itineraries.get(cid)) is not None and c.is_public and self._place_ids(c)
         ]
-        cards = [self._card(c, user_id, lang) for c in courses]
         start = (page - 1) * size
+        totals = self.bookmarks.counts()
+        mine = {c.id for c in courses}  # 찜한 코스 목록이라 모두 내가 찜한 것
+        cards = [self._card(c, user_id, lang, totals, mine) for c in courses[start : start + size]]
         return schemas.PublicCourseListResponse(
-            items=cards[start : start + size], page=page, size=size, total=len(cards), ranking_period=None
+            items=cards, page=page, size=size, total=len(courses), ranking_period=None
         )
 
     # ------------------------------------------------------------------ 58. 따라 걷기
@@ -183,8 +187,15 @@ class PublicCourseService:
         return stops, total_visit, total_walk, total_distance
 
     def _card(
-        self, course: Itinerary, user_id: int | None, lang: str, period_count: int | None = None
+        self,
+        course: Itinerary,
+        user_id: int | None,
+        lang: str,
+        totals: dict[int, int],
+        mine: set[int],
+        period_count: int | None = None,
     ) -> schemas.PublicCourseCard:
+        """목록 카드 한 장. 찜 수(totals)와 내가 찜한 코스(mine)는 부르는 쪽이 한 번에 받아 넘긴다."""
         stops, visit, walk, _ = self._route(course, lang, wait=False)  # 목록 카드
         return schemas.PublicCourseCard(
             course_id=course.id,
@@ -194,12 +205,16 @@ class PublicCourseService:
             place_count=len(stops),
             place_names=[s.name for s in stops[:PREVIEW_PLACE_NAMES]],
             total_minutes=visit + walk,
-            bookmark_count=self.bookmarks.count(course.id),
+            bookmark_count=totals.get(course.id, 0),
             period_bookmark_count=period_count,
-            is_bookmarked=user_id is not None and self.bookmarks.is_bookmarked(user_id, course.id),
+            is_bookmarked=course.id in mine,
             is_mine=user_id == course.owner_id,
             published_at=course.published_at,
         )
+
+    def _my_course_ids(self, user_id: int | None) -> set[int]:
+        """이 회원이 찜한 코스 번호 (로그인하지 않았으면 빈 집합)."""
+        return set(self.bookmarks.list_itinerary_ids(user_id)) if user_id is not None else set()
 
     def _detail(self, course: Itinerary, user_id: int | None, lang: str) -> schemas.PublicCourseDetail:
         stops, visit, walk, distance = self._route(course, lang)

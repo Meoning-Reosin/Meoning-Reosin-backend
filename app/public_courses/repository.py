@@ -37,6 +37,13 @@ class CourseBookmarkRepository:
     def count(self, itinerary_id: int) -> int:
         return sum(1 for (_, iid) in self._items if iid == itinerary_id)
 
+    def counts(self) -> dict[int, int]:
+        """코스(일정 번호)별 찜 수를 한 번에. 찜이 없는 코스는 빠진다 (목록에서 코스마다 따로 세지 않게)."""
+        counts: dict[int, int] = {}
+        for _, iid in list(self._items):
+            counts[iid] = counts.get(iid, 0) + 1
+        return counts
+
     def is_bookmarked(self, user_id: int, itinerary_id: int) -> bool:
         return (user_id, itinerary_id) in self._items
 
@@ -88,6 +95,11 @@ class PostgresCourseBookmarkRepository:
                 text("SELECT count(*) FROM course_bookmarks WHERE itinerary_id = :itinerary_id"),
                 {"itinerary_id": itinerary_id},
             ).scalar_one()
+
+    def counts(self) -> dict[int, int]:
+        with self.engine.connect() as conn:
+            rows = conn.execute(text("SELECT itinerary_id, count(*) FROM course_bookmarks GROUP BY itinerary_id"))
+            return {key: count for key, count in rows}
 
     def counts_since(self, since: datetime) -> dict[int, int]:
         with self.engine.connect() as conn:

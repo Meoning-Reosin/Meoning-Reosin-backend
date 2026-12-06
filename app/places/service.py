@@ -80,19 +80,23 @@ class PlaceService:
         places = [p for p in self.repo.list_places() if self._matches(p, q, category_id, group)]
         now = self.clock()
         stats = self._ranking_stats(now)
-        cards = [self._card(p, lang, user_id, lat, lng, stats) for p in places]
+        # 찜 수는 장소마다 묻지 않고 한 번에 받는다 (장소가 많아지면 목록이 장소 수만큼 느려지지 않게)
+        counts = self.bookmarks.counts()
 
+        # 정렬과 자르기는 장소로 먼저 하고, 카드는 응답에 나가는 장소만 만든다
         if sort == "distance":
-            cards.sort(key=lambda c: (c.distance_m, c.place_id))
+            places.sort(key=lambda p: (distance_m(lat, lng, p.lat, p.lng), p.id))
         elif sort == "bookmarks":
-            cards.sort(key=lambda c: (-c.bookmark_count, c.place_id))
+            places.sort(key=lambda p: (-counts.get(p.id, 0), p.id))
         else:  # name
-            cards.sort(key=lambda c: (c.name, c.place_id))
+            places.sort(key=lambda p: (pick(p.name, lang), p.id))
 
         start = (page - 1) * size
+        shown = places[start : start + size]
+        mine = self._my_place_ids(user_id) if shown else set()
         return schemas.PlaceListResponse(
-            items=cards[start : start + size], sort=sort, page=page, size=size, total=len(cards),
-            ranking_updated_at=now,
+            items=[self._card(p, lang, lat, lng, stats, counts, mine) for p in shown],
+            sort=sort, page=page, size=size, total=len(places), ranking_updated_at=now,
         )
 
     def _ranking_stats(self, now: datetime) -> tuple[dict[int, int], dict[int, int]]:
@@ -119,11 +123,13 @@ class PlaceService:
         self,
         place: Place,
         lang: str,
-        user_id: int | None,
         lat: float | None,
         lng: float | None,
         stats: tuple[dict[int, int], dict[int, int]],
+        counts: dict[int, int],
+        mine: set[int],
     ) -> schemas.PlaceCard:
+        """카드 한 장. 찜 수(counts)와 내가 찜한 장소(mine)는 부르는 쪽이 한 번에 받아 넘긴다."""
         recent, in_itineraries = stats
         dist = distance_m(lat, lng, place.lat, place.lng) if lat is not None and lng is not None else None
         return schemas.PlaceCard(
@@ -137,10 +143,10 @@ class PlaceService:
             lng=place.lng,
             distance_m=dist,
             walk_minutes=walk_minutes(dist) if dist is not None else None,
-            bookmark_count=self.bookmarks.count(place.id),
+            bookmark_count=counts.get(place.id, 0),
             recent_bookmark_count=recent.get(place.id, 0),
             saved_course_count=in_itineraries.get(place.id, 0),
-            is_bookmarked=self._is_bookmarked(user_id, place.id),
+            is_bookmarked=place.id in mine,
             expected_visit_minutes=place.expected_visit_minutes,
             categories=self._category_briefs(place, lang),
         )
@@ -151,8 +157,12 @@ class PlaceService:
         없는 장소 번호는 건너뛴다 (예: 찜한 뒤 장소 데이터에서 빠진 경우).
         """
         places = [p for pid in place_ids if (p := self.repo.get_place(pid)) is not None]
+        if not places:
+            return []
         stats = self._ranking_stats(self.clock())
-        return [self._card(p, lang, user_id, None, None, stats) for p in places]
+        counts = self.bookmarks.counts()
+        mine = self._my_place_ids(user_id)
+        return [self._card(p, lang, None, None, stats, counts, mine) for p in places]
 
     def ensure_place_exists(self, place_id: int) -> None:
         """없는 장소면 PLACE_NOT_FOUND."""
@@ -364,6 +374,10 @@ class PlaceService:
 
     def _category_briefs(self, place: Place, lang: str) -> list[schemas.CategoryBrief]:
         return [schemas.CategoryBrief(category_id=c.id, name=pick(c.name, lang)) for c in self._categories_of(place)]
+
+    def _my_place_ids(self, user_id: int | None) -> set[int]:
+        """이 회원이 찜한 장소 번호 (로그인하지 않았으면 빈 집합). 목록 한 번에 한 번만 묻는다."""
+        return set(self.bookmarks.list_place_ids(user_id)) if user_id is not None else set()
 
     def _is_bookmarked(self, user_id: int | None, place_id: int) -> bool:
         return user_id is not None and self.bookmarks.is_bookmarked(user_id, place_id)

@@ -27,14 +27,20 @@ PLACES = "/api/v1/places"
 
 class FakeBookmarks:
     def __init__(self):
-        self.counts: dict[int, int] = {}
+        self.by_place: dict[int, int] = {}
         self.mine: set[tuple[int, int]] = set()
 
     def count(self, place_id: int) -> int:
-        return self.counts.get(place_id, 0)
+        return self.by_place.get(place_id, 0)
 
     def is_bookmarked(self, user_id: int, place_id: int) -> bool:
         return (user_id, place_id) in self.mine
+
+    def counts(self) -> dict[int, int]:
+        return dict(self.by_place)
+
+    def list_place_ids(self, user_id: int) -> list[int]:
+        return [pid for uid, pid in self.mine if uid == user_id]
 
 
 @pytest.fixture
@@ -144,7 +150,7 @@ def test_recommend_includes_bookmark_state(env):
     )
     token, _ = create_token(env.settings, "access", str(user.id), timedelta(minutes=5))
     env.client.cookies.set(ACCESS_COOKIE, token)
-    env.bookmarks.counts[6] = 4
+    env.bookmarks.by_place[6] = 4
     env.bookmarks.mine.add((user.id, 6))
     item = env.client.get(f"{PLACES}/1/recommendations").json()["items"][0]
     assert (item["place_id"], item["bookmark_count"], item["is_bookmarked"]) == (6, 4, True)

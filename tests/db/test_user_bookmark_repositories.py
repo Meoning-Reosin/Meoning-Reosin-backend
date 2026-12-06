@@ -178,6 +178,12 @@ def test_bookmark_counts_since(stores):
     assert bookmarks.counts_since(now - timedelta(days=7)) == {3: 2}  # 5는 기간 밖이라 빠짐
     assert bookmarks.counts_since(now - timedelta(days=30)) == {3: 2, 5: 1}
     assert bookmarks.counts_since(now + timedelta(minutes=1)) == {}
+    assert bookmarks.counts() == {3: 2, 5: 1}  # 전체 찜 수는 기간과 상관없이
+
+
+def test_bookmark_counts_empty(stores):
+    _, bookmarks = stores
+    assert bookmarks.counts() == {}
 
 
 # ---------------------------------------------------------------- DB에서만 확인할 것
