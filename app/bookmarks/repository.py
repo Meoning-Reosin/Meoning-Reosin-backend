@@ -6,7 +6,7 @@
 두 클래스는 함수 이름과 결과가 같아서 service와 router는 어느 쪽인지 모른다.
 
 이 클래스는 관광지 기능이 쓰는 찜 창구(app/places/bookmark_reader.py의 BookmarkReader)도 겸한다.
-count()와 is_bookmarked()가 그 역할이다.
+count(), counts(), is_bookmarked(), list_place_ids()가 그 역할이다.
 """
 
 import threading
@@ -49,6 +49,13 @@ class BookmarkRepository:
     def count(self, place_id: int) -> int:
         """이 장소를 찜한 사람 수 (전체 회원 기준)."""
         return sum(1 for (_, pid) in self._items if pid == place_id)
+
+    def counts(self) -> dict[int, int]:
+        """장소별 찜 수를 한 번에. 찜이 없는 장소는 빠진다 (목록에서 장소마다 따로 세지 않게)."""
+        counts: dict[int, int] = {}
+        for _, pid in list(self._items):
+            counts[pid] = counts.get(pid, 0) + 1
+        return counts
 
     def is_bookmarked(self, user_id: int, place_id: int) -> bool:
         return (user_id, place_id) in self._items
@@ -107,6 +114,11 @@ class PostgresBookmarkRepository:
     def count(self, place_id: int) -> int:
         with self.engine.connect() as conn:
             return conn.execute(text("SELECT count(*) FROM bookmarks WHERE place_id = :p"), {"p": place_id}).scalar_one()
+
+    def counts(self) -> dict[int, int]:
+        with self.engine.connect() as conn:
+            rows = conn.execute(text("SELECT place_id, count(*) FROM bookmarks GROUP BY place_id"))
+            return {key: count for key, count in rows}
 
     def counts_since(self, since: datetime) -> dict[int, int]:
         with self.engine.connect() as conn:

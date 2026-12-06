@@ -52,6 +52,8 @@ class CourseFeedService:
     ) -> None:
         self.course_adds = course_adds or CourseAddRepository()
         self._add_counts: dict[str, dict[int, int]] = {}  # 요청마다 list_courses가 채운다 (서비스는 요청마다 새로 만듦)
+        self._bookmark_counts: dict[int, int] = {}  # 공개 코스 찜 수. 위와 같이 요청마다 한 번에 받는다
+        self._my_bookmarks: set[int] = set()  # 이 회원이 찜한 공개 코스 번호
         self.legs = legs or LegFinder()
         self.places = places
         self.itineraries = itineraries
@@ -72,6 +74,9 @@ class CourseFeedService:
     ) -> schemas.FeedCourseListResponse:
         entries: list[_Entry] = []
         self._add_counts = {kind: self.course_adds.counts(kind) for kind in ("curated", "public")}
+        if type in ("all", "public"):  # 코스마다 묻지 않게 찜 수와 내 찜을 한 번에 받는다
+            self._bookmark_counts = self.bookmarks.counts()
+            self._my_bookmarks = set(self.bookmarks.list_itinerary_ids(user_id)) if user_id is not None else set()
         if type in ("all", "curated"):
             entries += [e for c in self.places.list_courses() if (e := self._curated(c, lang)) is not None]
         if type in ("all", "public"):
@@ -159,8 +164,8 @@ class CourseFeedService:
             thumbnail_url=cover_url(course, self.places),
             places=places,
             lang=lang,
-            bookmark_count=self.bookmarks.count(course.id),
-            is_bookmarked=user_id is not None and self.bookmarks.is_bookmarked(user_id, course.id),
+            bookmark_count=self._bookmark_counts.get(course.id, 0),
+            is_bookmarked=course.id in self._my_bookmarks,
             published_at=course.published_at,
         )
         return _Entry(card, frozenset(cid for p in places for cid in p.category_ids), self._groups(places))

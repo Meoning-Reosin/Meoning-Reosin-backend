@@ -44,6 +44,12 @@ class NoBookmarks:
     def is_bookmarked(self, user_id: int, place_id: int) -> bool:
         return False
 
+    def counts(self) -> dict[int, int]:
+        return {}
+
+    def list_place_ids(self, user_id: int) -> list[int]:
+        return []
+
 
 class CountingVectors(InMemoryAxisVectors):
     """DB를 몇 번 읽었는지 센다."""

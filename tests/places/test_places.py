@@ -30,14 +30,20 @@ class FakeBookmarks:
     """찜 수와 "내가 찜했는지"를 정해 둔 가짜."""
 
     def __init__(self, counts: dict[int, int] | None = None, mine: set[tuple[int, int]] | None = None):
-        self.counts = counts or {}
+        self.by_place = counts or {}
         self.mine = mine or set()
 
     def count(self, place_id: int) -> int:
-        return self.counts.get(place_id, 0)
+        return self.by_place.get(place_id, 0)
 
     def is_bookmarked(self, user_id: int, place_id: int) -> bool:
         return (user_id, place_id) in self.mine
+
+    def counts(self) -> dict[int, int]:
+        return dict(self.by_place)
+
+    def list_place_ids(self, user_id: int) -> list[int]:
+        return [pid for uid, pid in self.mine if uid == user_id]
 
 
 @pytest.fixture
@@ -105,7 +111,7 @@ def test_geo_helpers():
 
 
 def test_list_defaults_to_bookmark_order_without_location(env):
-    env.bookmarks.counts = {7: 5, 3: 9}
+    env.bookmarks.by_place = {7: 5, 3: 9}
     response = env.client.get(PLACES)
     assert response.status_code == 200
     body = response.json()
@@ -115,6 +121,22 @@ def test_list_defaults_to_bookmark_order_without_location(env):
     assert first["bookmark_count"] == 9 and first["is_bookmarked"] is False
     assert first["distance_m"] is None and first["walk_minutes"] is None
     assert first["categories"] and {"category_id", "name"} <= set(first["categories"][0])
+
+
+def test_list_reads_bookmarks_once_not_per_place(env):
+    """장소가 많아도 찜 수·내 찜을 장소마다 묻지 않는다 (396곳에서 목록이 3초 넘게 걸렸던 문제)."""
+    calls = []
+    env.bookmarks.count = lambda place_id: calls.append(("count", place_id)) or 0
+    env.bookmarks.is_bookmarked = lambda user_id, place_id: calls.append(("is_bookmarked", place_id)) or False
+    env.bookmarks.by_place = {7: 5}
+    user_id = login(env)
+    env.bookmarks.mine = {(user_id, 7), (user_id + 1, 3)}
+    response = env.client.get(PLACES, params={"size": 3})
+    assert response.status_code == 200 and calls == []
+    items = response.json()["items"]
+    assert [i["place_id"] for i in items] == [7, 1, 2] and response.json()["total"] == 10
+    assert [i["is_bookmarked"] for i in items] == [True, False, False]  # 남이 찜한 3번은 내 찜이 아님
+    assert items[0]["bookmark_count"] == 5
 
 
 def test_list_defaults_to_distance_with_location(env):
