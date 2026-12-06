@@ -17,7 +17,7 @@
 | 관광지 | 장소 목록·상세, 운영 정보, 실시간 혼잡도, 해설 대본, 카테고리 | `/places`, `/categories` |
 | 추천 | 다음 장소 추천(시대·건물·종교·지역 칩), 두 장소 연결 설명(Azure OpenAI RAG) | `/places/{id}/recommendations`, `/relations/{id}` |
 | 길 찾기 | 현재 위치 → 장소, 장소 여러 곳 걷는 길 (TMAP 보행자 경로), 네이버 지도 링크 | `/places/{id}/directions`, `/routes/walk` |
-| 코스 | 추천 코스(운영), 공개 코스(회원), 둘을 합친 전체 코스 목록, 맞춤코스(내 찜으로) | `/courses`, `/public-courses`, `/course-feed`, `/custom-courses` |
+| 코스 | 추천 코스(운영), 공개 코스(회원), 둘을 합친 전체 코스 목록 | `/courses`, `/public-courses`, `/course-feed` |
 | 찜 | 장소 찜, 공개 코스 찜 | `/bookmarks`, `/public-courses/{id}/bookmark` |
 | 여행 일정 | 일정 만들기, 장소·코스 담기, 순서·메모·방문 체크, 종료일·달력, 대표 사진, 공개 | `/itineraries` |
 | 함께하기 | 초대 링크, 함께하는 사람, 일정 대화 (화면에서는 숨김) | `/invites`, `/itineraries/{id}/messages` |
@@ -26,7 +26,7 @@
 | 행사 | 서울 문화행사 소식 | `/events` |
 
 ### 화면마다 숫자가 같게
-- **도보 시간·거리**는 모든 화면(일정, 추천·공개 코스, 전체 코스 목록, 맞춤코스, 지도)이 같은 TMAP 값을 씁니다 (`app/directions/legs.py`). 못 받으면 직선거리 × 1.3 어림값이고, 응답에 `source`(`tmap`/`estimate`)로 표시합니다.
+- **도보 시간·거리**는 모든 화면(일정, 추천·공개 코스, 전체 코스 목록, 지도)이 같은 TMAP 값을 씁니다 (`app/directions/legs.py`). 못 받으면 직선거리 × 1.3 어림값이고, 응답에 `source`(`tmap`/`estimate`)로 표시합니다.
 - 걷기 20분 이상인 구간은 `transit_recommended=true`와 네이버 지도 대중교통 길찾기 링크(`transit_links`)를 줍니다.
 - **담긴 수**(`itinerary_count`)는 코스를 일정에 담은 회원 수입니다 (한 사람은 1번).
 
@@ -45,7 +45,7 @@ app/
   recommendations/ 다음 장소 추천, 연결 설명 (RAG)
   directions/      길 찾기, 장소 사이 도보 구간(legs), 지도 링크
   course_feed/     전체 코스 목록 (추천 + 공개)
-  custom_courses/  맞춤코스 (지금은 임시 규칙: 찜 + 근처 1~2곳, AI 연결 예정)
+  custom_courses/  맞춤코스: 확장안이라 연결하지 않음 (코드·테스트는 남김, 다시 켜는 법은 app/main.py 주석)
   public_courses/  공개 코스, 찜, 따라 걷기
   itineraries/     여행 일정, 함께하는 사람, 대표 사진, 담긴 수
   invites/ messages/ notifications/ bookmarks/ chatbot/ events/ moderation/ media/ languages/

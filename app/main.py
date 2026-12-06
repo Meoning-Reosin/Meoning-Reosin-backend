@@ -38,7 +38,6 @@ from app.public_courses.router import bookmarked_router as bookmarked_courses_ro
 from app.public_courses.router import publication_router
 from app.public_courses.router import router as public_courses_router
 from app.course_feed.router import router as course_feed_router
-from app.custom_courses.router import router as custom_courses_router
 from app.recognitions.router import router as recognitions_router
 from app.recommendations.router import router as recommendations_router
 
@@ -68,7 +67,9 @@ app.include_router(places_router)  # 관광지
 app.include_router(categories_router)  # 카테고리
 app.include_router(courses_router)  # 추천 코스
 app.include_router(course_feed_router)  # 전체 코스 (추천 + 공개)
-app.include_router(custom_courses_router)  # 맞춤코스 (내 찜으로 만든 코스)
+# 맞춤코스(app/custom_courses)는 확장안이라 연결하지 않는다 (12-06 서비스에서 뺌, 코드는 남김).
+# 다시 켜려면: from app.custom_courses.router import router as custom_courses_router
+#              app.include_router(custom_courses_router)
 app.include_router(events_router)  # 서울 행사 소식
 app.include_router(chatbot_router)  # 해치 챗봇
 app.include_router(recommendations_router)  # 다음 장소 추천, 연결 설명
