@@ -54,6 +54,7 @@ class CourseFeedService:
         self._add_counts: dict[str, dict[int, int]] = {}  # 요청마다 list_courses가 채운다 (서비스는 요청마다 새로 만듦)
         self._bookmark_counts: dict[int, int] = {}  # 공개 코스 찜 수. 위와 같이 요청마다 한 번에 받는다
         self._my_bookmarks: set[int] = set()  # 이 회원이 찜한 공개 코스 번호
+        self._authors: dict = {}  # 공개 코스 작성자 (회원 번호 → 닉네임·사진). 요청마다 한 번에 받는다
         self.legs = legs or LegFinder()
         self.places = places
         self.itineraries = itineraries
@@ -80,7 +81,9 @@ class CourseFeedService:
         if type in ("all", "curated"):
             entries += [e for c in self.places.list_courses() if (e := self._curated(c, lang)) is not None]
         if type in ("all", "public"):
-            entries += [e for c in self.itineraries.list_public() if (e := self._public(c, user_id, lang)) is not None]
+            publics = self.itineraries.list_public()
+            self._authors = self.users.profiles(c.owner_id for c in publics)  # 작성자를 코스마다 묻지 않게
+            entries += [e for c in publics if (e := self._public(c, user_id, lang)) is not None]
 
         entries = [
             e
@@ -149,7 +152,7 @@ class CourseFeedService:
         places = self._places(item.place_id for item in course.items)
         if not places:
             return None  # 장소가 모두 빠진 공개 코스는 목록에 내지 않는다 (공개 코스 목록과 같은 규칙)
-        user = self.users.get(course.owner_id)
+        user = self._authors.get(course.owner_id)
         card = self._card(
             type="public",
             course_id=course.id,

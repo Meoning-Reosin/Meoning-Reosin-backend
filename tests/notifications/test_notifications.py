@@ -17,6 +17,8 @@ from app.messages.realtime import MessageHub, get_message_hub
 from app.messages.repository import MessageRepository, get_message_repository
 from app.notifications.repository import NotificationRepository, get_notification_repository
 
+pytestmark = pytest.mark.usefixtures("extensions")  # 확장안(일정 채팅)을 이 파일 동안 켬
+
 ITN = "/api/v1/itineraries"
 NTF = "/api/v1/notifications"
 

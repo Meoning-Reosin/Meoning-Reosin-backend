@@ -77,6 +77,17 @@ def test_users_without_email(users):
     assert users.get(a.id).email is None
 
 
+def test_profiles_reads_many_users_at_once(users):
+    a = make_user(users)
+    b = make_user(users, pid="g-2", email="b@example.com")
+    users.update(b.id, nickname="둘째")
+    profiles = users.profiles([a.id, b.id, a.id, 9999])
+    assert set(profiles) == {a.id, b.id}  # 없는 회원은 빠지고, 겹친 번호는 한 번
+    assert profiles[a.id].nickname == "산책자" and profiles[b.id].nickname == "둘째"
+    assert profiles[b.id].profile_image_url is None
+    assert users.profiles([]) == {}
+
+
 def test_update_and_consents(users):
     user = make_user(users)
     updated = users.update(user.id, nickname="새이름", language="en")

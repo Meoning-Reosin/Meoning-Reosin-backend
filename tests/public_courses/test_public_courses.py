@@ -313,3 +313,31 @@ def test_period_ranking_paging_and_bookmarked_list(env):
     mine = bob.get("/api/v1/bookmarks/courses").json()  # 57. 찜한 공개 코스: 기간 값 없음
     assert mine["ranking_period"] is None
     assert mine["items"][0]["period_bookmark_count"] is None
+
+
+def test_course_lists_read_authors_at_once(env, monkeypatch):
+    """공개 코스 목록·코스 피드는 작성자를 코스마다 묻지 않고 한 번에 받는다."""
+    alice, bob = client_for(env, "alice"), client_for(env, "bob")
+    for client, title in [(alice, "정동"), (alice, "북촌"), (bob, "서촌")]:
+        assert publish(client, new_itinerary(client, title)).status_code == 200
+
+    def one_by_one(user_id):
+        raise AssertionError("목록에서 회원을 하나씩 읽으면 안 된다")
+
+    monkeypatch.setattr(env.users, "get", one_by_one)
+    asked = []
+    profiles = env.users.profiles
+
+
+    def counted(ids):
+        ids = list(ids)
+        asked.append(sorted(set(ids)))
+        return profiles(ids)
+
+    monkeypatch.setattr(env.users, "profiles", counted)
+    anonymous = TestClient(app)
+    listed = anonymous.get("/api/v1/public-courses").json()["items"]
+    assert sorted(c["author"]["nickname"] for c in listed) == ["alice", "alice", "bob"]
+    feed = anonymous.get("/api/v1/course-feed", params={"type": "public"}).json()["items"]
+    assert sorted(c["author"]["name"] for c in feed) == ["alice", "alice", "bob"]
+    assert len(asked) == 2 and asked[0] == asked[1] == sorted([alice.user_id, bob.user_id])

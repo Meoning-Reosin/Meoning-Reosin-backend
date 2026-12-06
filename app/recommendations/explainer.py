@@ -9,9 +9,14 @@
 4. 통과하면 Explanation, 어느 단계든 실패하면 None → service가 대본 첫 문장으로 대체한다 (is_fallback)
 
 실패 이유는 로그에만 남긴다 (사용자에게는 대본 첫 문장이 보임). service는 이 창구(Explainer)만 본다.
+
+만든 설명은 서버가 하루 동안 기억한다 (CachedExplainer). 같은 두 장소를 다시 보면 LLM을 부르지 않는다 (약 2초 → 0.4초).
 """
 
 import logging
+import threading
+import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Protocol
@@ -187,8 +192,62 @@ def use_rag() -> bool:
     return configured
 
 
+class ExplanationCache:
+    """만든 설명을 기억해 두는 곳. 서버 하나에 하나 (요청마다 새로 만드는 설명기와 따로 산다).
+
+    실패(None)는 기억하지 않는다: 다음에 다시 만들어 본다.
+    """
+
+    def __init__(self, ttl_seconds: float = 24 * 3600, max_items: int = 2000, clock=time.monotonic) -> None:
+        self.ttl = ttl_seconds
+        self.max_items = max_items
+        self.clock = clock
+        self._items: OrderedDict[tuple, tuple[float, Explanation]] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, key: tuple) -> Explanation | None:
+        with self._lock:
+            found = self._items.get(key)
+            if found is None:
+                return None
+            saved_at, explanation = found
+            if self.clock() - saved_at > self.ttl:
+                del self._items[key]
+                return None
+            self._items.move_to_end(key)
+            return explanation
+
+    def put(self, key: tuple, explanation: Explanation) -> None:
+        with self._lock:
+            self._items[key] = (self.clock(), explanation)
+            self._items.move_to_end(key)
+            while len(self._items) > self.max_items:  # 가장 오래 안 쓴 것부터 버린다
+                self._items.popitem(last=False)
+
+
+class CachedExplainer:
+    """다른 설명기를 감싸서, 같은 (두 장소, 언어, 칩)이면 기억해 둔 설명을 돌려준다."""
+
+    def __init__(self, inner: Explainer, cache: ExplanationCache) -> None:
+        self.inner = inner
+        self.cache = cache
+
+    def explain(self, a_id: int, a_name: str, b_id: int, b_name: str, *, lang: str, chip: Chip | None) -> Explanation | None:
+        key = (a_id, a_name, b_id, b_name, lang, chip)
+        found = self.cache.get(key)
+        if found is not None:
+            return found
+        explanation = self.inner.explain(a_id, a_name, b_id, b_name, lang=lang, chip=chip)
+        if explanation is not None:
+            self.cache.put(key, explanation)
+        return explanation
+
+
+_explanations = ExplanationCache()
+
+
 def get_explainer() -> Explainer | None:
     """설명기. 쓸 수 없으면(키·DB 없음, 로컬 개발) None → service가 예전 템플릿 설명을 쓴다."""
     if not use_rag():
         return None
-    return RagExplainer(PostgresParagraphs(get_engine()), _azure_client())
+    return CachedExplainer(RagExplainer(PostgresParagraphs(get_engine()), _azure_client()), _explanations)

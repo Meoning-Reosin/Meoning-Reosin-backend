@@ -47,3 +47,23 @@ def _no_real_external_apis():
     notifications = NotificationRepository()  # 테스트마다 빈 알림함
     app.dependency_overrides[get_notification_repository] = lambda: notifications
     yield
+
+
+
+@pytest.fixture
+def extensions():
+    """확장안(일정 채팅)을 이 테스트 동안만 켠다.
+
+    일정 채팅은 app/main.py에 연결하지 않지만, 코드가 깨지지 않았는지 계속 확인하려고
+    테스트하는 동안만 메시지·대화 목록 router를 붙인다.
+    """
+    from app.messages.router import conversations_router
+    from app.messages.router import router as messages_router
+
+    before = len(app.router.routes)
+    app.include_router(messages_router)
+    app.include_router(conversations_router)
+    app.openapi_schema = None
+    yield
+    del app.router.routes[before:]
+    app.openapi_schema = None

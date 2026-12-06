@@ -13,6 +13,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.auth.profile_images import media_router as profile_media_router
@@ -29,8 +30,6 @@ from app.invites.router import itinerary_router as invite_itinerary_router
 from app.invites.router import router as invites_router
 from app.itineraries.router import router as itineraries_router
 from app.languages.router import router as languages_router
-from app.messages.router import conversations_router
-from app.messages.router import router as messages_router
 from app.notifications.router import router as notifications_router
 from app.notifications.router import settings_router as notification_settings_router
 from app.places.router import categories_router, courses_router, places_router
@@ -46,6 +45,9 @@ from app.media.router import router as media_router
 app = FastAPI(title="워크크 API")
 
 app.add_exception_handler(AppError, app_error_handler)
+
+# 응답 압축: 1KB 넘는 JSON을 gzip으로 줄인다 (장소 100개 54KB → 약 7KB). 브라우저가 알아서 푼다.
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 # 허용할 프론트 주소는 .env의 CORS_ORIGINS.
 _origins = get_settings().cors_origin_list
@@ -81,9 +83,11 @@ app.include_router(itineraries_router)  # 여행 일정
 app.include_router(publication_router)  # 일정 공개·비공개
 app.include_router(invite_itinerary_router)  # 초대 링크, 함께하는 사람, 나가기
 app.include_router(invites_router)  # 초대 미리보기·참여
-app.include_router(messages_router)  # 일정 대화
-app.include_router(conversations_router)  # 대화 목록
 app.include_router(public_courses_router)  # 공개 코스
+# 일정 채팅(app/messages: 메시지, 대화 목록, 실시간 연결)은 확장안이라 연결하지 않는다 (12-06, 코드는 남김).
+# 채팅이 없으니 새 메시지 알림(type "message")도 생기지 않는다. 나머지 알림(참여·나감·일정 삭제)은 그대로.
+# 다시 켜려면: from app.messages.router import conversations_router, router as messages_router
+#              app.include_router(messages_router); app.include_router(conversations_router)
 app.include_router(notifications_router)  # 알림
 app.include_router(notification_settings_router)  # 알림 설정 (/users/me/notification-settings)
 
