@@ -121,3 +121,16 @@ def test_walk_route_rejects_bad_ids(ids):
 def test_walk_route_unknown_place():
     res = client.get("/api/v1/routes/walk", params={"place_ids": "1,999"})
     assert res.status_code == 404
+
+
+def test_only_place_to_place_paths_are_saved():
+    """장소 사이 길(API 63)은 DB에 기억하고, 현재 위치 → 장소(API 14)는 기억하지 않는다 (TMAP 한도 아끼기)"""
+    from app.external.walk_store import MemoryWalkStore
+
+    store = MemoryWalkStore()
+    api = TmapApi("k", http=httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=tmap_response()))), store=store)
+    app.dependency_overrides[deps.get_tmap_api] = lambda: api
+    client.get("/api/v1/places/1/directions", params={"lat": 37.5658, "lng": 126.9750})
+    assert store.rows == {}
+    client.get("/api/v1/routes/walk", params={"place_ids": "1,2"})
+    assert len(store.rows) == 1
