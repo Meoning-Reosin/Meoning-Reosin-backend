@@ -195,6 +195,26 @@ def test_english_uses_english_limit_and_references():
     assert "[11] 환구단은 1897년에 만들어졌다." in sent_text(llm)  # 근거 문단은 한국어 그대로
 
 
+def test_english_accepts_up_to_check_limit():
+    """영어는 프롬프트로 400자를 요청하고, 검증은 600자까지 받는다 (운영에서 436~532자로 전부 대체되던 문제, 12/7)"""
+    text = "Both were built in the same era. " * 15  # 495자
+    answer = json.dumps({"explanation": text.strip(), "evidence_ids": [11, 21]})
+    explainer, llm = make(FakeLlm(answer), max_chars={"ko": 200, "en": 400}, check_max_chars={"ko": 200, "en": 600})
+    result = explainer.explain(A, "Hwangudan", B, "Paichai", lang="en", chip=None)
+    assert result is not None and result.text == text.strip()
+    assert "400자" in llm.messages[-1][0]["content"]  # 요청 길이는 그대로
+
+
+def test_english_over_check_limit_falls_back():
+    answer = json.dumps({"explanation": "x" * 601, "evidence_ids": [11, 21]})
+    explainer, _ = make(FakeLlm(answer), max_chars={"ko": 200, "en": 400}, check_max_chars={"ko": 200, "en": 600})
+    assert explainer.explain(A, "Hwangudan", B, "Paichai", lang="en", chip=None) is None
+
+
+def test_default_check_limits():
+    assert config.RAG_CHECK_MAX_CHARS == {"ko": 200, "en": 600}  # 한국어는 요청 길이 그대로, 영어는 1.5배
+
+
 # --- 영어 화면: 주제(topic)와 한글 혼입 ---
 EN_ANSWER = json.dumps(
     {"explanation": "Both were built in the same era.", "topic": "Enlightenment era", "evidence_ids": [11, 21]}

@@ -105,6 +105,7 @@ class RagExplainer:
         model_version: str = config.EMBED_MODEL_VERSION,
         top_k: int = config.RAG_TOP_K,
         max_chars: dict[str, int] = config.RAG_MAX_CHARS,
+        check_max_chars: dict[str, int] = config.RAG_CHECK_MAX_CHARS,
         check_numbers: bool = config.RAG_CHECK_NUMBERS,
     ) -> None:
         self.paragraphs = paragraphs
@@ -113,10 +114,12 @@ class RagExplainer:
         self.model_version = model_version
         self.top_k = top_k
         self.max_chars = max_chars
+        self.check_max_chars = check_max_chars
         self.check_numbers = check_numbers
 
     def explain(self, a_id: int, a_name: str, b_id: int, b_name: str, *, lang: str, chip: Chip | None) -> Explanation | None:
-        max_chars = self.max_chars.get(lang) or self.max_chars["ko"]
+        max_chars = self.max_chars.get(lang) or self.max_chars["ko"]  # 프롬프트로 요청하는 길이
+        check_max_chars = self.check_max_chars.get(lang) or max_chars  # 검증 상한 (영어는 요청 길이보다 넉넉하게)
         try:
             a_paragraphs, b_paragraphs = self._find(a_id, b_id, chip)
             if not a_paragraphs or not b_paragraphs:  # 한쪽 문단이 없으면 "이어진다"를 쓸 근거가 없음 → LLM을 부르지 않음
@@ -131,7 +134,7 @@ class RagExplainer:
                 a_paragraphs + b_paragraphs,
                 a_id,
                 b_id,
-                max_chars=max_chars,
+                max_chars=check_max_chars,
                 check_numbers=self.check_numbers,
                 forbid_hangul=lang != "ko",  # 한국어가 아닌 화면에 한글이 섞이면 실패 → 그 언어의 대본 첫 문장으로 대체
             )

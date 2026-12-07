@@ -34,8 +34,14 @@ RAG_SOURCE = os.getenv("RAG_PARAGRAPH_SOURCE", "script")
 RAG_TOP_K = int(os.getenv("RAG_TOP_K", "2"))
 # 화면에 보이는 주제(topic) 글자 수 상한. 한국어가 아닌 화면에서는 LLM이 이 길이 안에서 주제를 화면 언어로 만든다
 RAG_TOPIC_MAX_CHARS = int(os.getenv("RAG_TOPIC_MAX_CHARS", "30"))
-# 설명 글자 수 상한 (언어별). 넘으면 검증 실패 → 대본 첫 문장으로 대체
+# 설명 글자 수: 프롬프트로 요청하는 길이 (언어별)
 RAG_MAX_CHARS = {"ko": int(os.getenv("RAG_MAX_CHARS_KO", "200")), "en": int(os.getenv("RAG_MAX_CHARS_EN", "400"))}
+# 검증 상한 (언어별). 넘으면 검증 실패 → 대본 첫 문장으로 대체.
+# 영어는 LLM이 요청 길이를 자주 넘겨서(운영 로그 436~532자, 12/7) 1.5배까지 받는다. 한국어는 요청 길이 그대로
+RAG_CHECK_MAX_CHARS = {
+    "ko": int(os.getenv("RAG_CHECK_MAX_CHARS_KO", str(RAG_MAX_CHARS["ko"]))),
+    "en": int(os.getenv("RAG_CHECK_MAX_CHARS_EN", str(RAG_MAX_CHARS["en"] * 3 // 2))),
+}
 # 설명 안의 숫자(1885, 3층)가 인용한 문단에 있는지 확인할지 (LLM이 가장 쉽게 지어내는 것이 연도와 숫자)
 RAG_CHECK_NUMBERS = _flag("RAG_CHECK_NUMBERS", True)
 
