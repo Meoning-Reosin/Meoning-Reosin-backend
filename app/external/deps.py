@@ -10,6 +10,7 @@ from app.external.odii import OdiiApi
 from app.external.seoul import SeoulOpenApi
 from app.external.tmap import TmapApi
 from app.external.tour import TourApi
+from app.external.walk_store import default_walk_store
 
 
 @lru_cache
@@ -29,4 +30,4 @@ def get_odii_api() -> OdiiApi:
 
 @lru_cache
 def get_tmap_api() -> TmapApi:
-    return TmapApi(get_settings().tmap_key)
+    return TmapApi(get_settings().tmap_key, store=default_walk_store())  # 받은 길은 DB(walk_paths)에도 기억

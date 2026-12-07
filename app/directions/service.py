@@ -23,9 +23,12 @@ class DirectionsService:
         self.places = places
         self.tmap = tmap
 
-    def _walk(self, start: tuple[float, float], end: tuple[float, float], start_name: str, end_name: str) -> dict:
+    def _walk(
+        self, start: tuple[float, float], end: tuple[float, float], start_name: str, end_name: str, *, persist: bool = True
+    ) -> dict:
+        """persist: 받은 길을 DB에도 기억할지 (장소 사이 True, 사용자 현재 위치 → 장소 False)"""
         straight = distance_m(*start, *end)
-        found = self.tmap.walk(start, end, start_name, end_name) if 0 < straight <= MAX_STRAIGHT_M else None
+        found = self.tmap.walk(start, end, start_name, end_name, persist=persist) if 0 < straight <= MAX_STRAIGHT_M else None
         if found:
             return {
                 "distance_m": found.distance_m,
@@ -49,7 +52,7 @@ class DirectionsService:
     def directions(self, place_id: int, lat: float, lng: float, *, lang: str) -> schemas.DirectionsResponse:
         place = self._place(place_id)
         name = pick(place.name, lang) or place.name["ko"]
-        walk = self._walk((lat, lng), (place.lat, place.lng), "현재 위치", place.name["ko"])
+        walk = self._walk((lat, lng), (place.lat, place.lng), "현재 위치", place.name["ko"], persist=False)
         return schemas.DirectionsResponse(
             place_id=place.id,
             mode="walk",
