@@ -205,9 +205,13 @@ def test_get_axis_scorer(monkeypatch, mode, database_url, expected):
 
 # --- 화면 위 칩 (AI 태그 칩, 12/2) ---
 TAGGED_ROWS = [
-    AxisRow(1, "era", MODEL, 0.7, [1.0, 0.0], ("대한제국", "개화기", "대한제국", "근대", "일제강점기")),
-    AxisRow(1, "religion", MODEL, 0.4, [1.0, 0.0], ("제천 의례",)),
-    AxisRow(1, "building", MODEL, 0.6, [1.0, 0.0], ("석조 제단", " ")),
+    AxisRow(
+        1, "era", MODEL, 0.7, [1.0, 0.0],
+        ("대한제국", "개화기", "대한제국", "근대", "일제강점기"),
+        ("Korean Empire", "Enlightenment era", "Korean Empire", "Modern era", "Japanese rule"),
+    ),
+    AxisRow(1, "religion", MODEL, 0.4, [1.0, 0.0], ("제천 의례",), ("Heaven worship rite",)),
+    AxisRow(1, "building", MODEL, 0.6, [1.0, 0.0], ("석조 제단", " "), ("Stone altar", "")),
     *ERA_ROWS[1:],
 ]
 
@@ -237,8 +241,26 @@ def test_filters_are_ai_tags_then_region(client):
 
 def test_filter_names_in_english(client):
     body = call(client, vector_scorer(InMemoryAxisVectors(TAGGED_ROWS)), {}, lang="en").json()
-    assert body["filters"][0]["name"] == "대한제국"  # 영어 태그(tags_en)가 생기기 전까지는 한국어 태그
-    assert body["filters"][-1]["name"] == "Jeong-dong & City Hall"
+    assert chips(body) == [
+        ("era", "대한제국", "Korean Empire", None),  # tag(눌렀을 때 돌아오는 값)는 한국어 그대로, name만 영어
+        ("era", "개화기", "Enlightenment era", None),
+        ("era", "근대", "Modern era", None),
+        ("building", "석조 제단", "Stone altar", None),
+        ("religion", "제천 의례", "Heaven worship rite", None),
+        ("region", None, "Jeong-dong & City Hall", REGION_CHIP),
+    ]
+
+
+def test_filter_names_fall_back_to_korean_without_english_tags(client):
+    rows = [AxisRow(1, "era", MODEL, 0.7, [1.0, 0.0], ("대한제국", "개화기"), ("Korean Empire",)), *ERA_ROWS[1:]]  # 개화기는 영어가 없음
+    body = call(client, vector_scorer(InMemoryAxisVectors(rows)), {}, lang="en").json()
+    assert [(f["tag"], f["name"]) for f in body["filters"][:2]] == [("대한제국", "Korean Empire"), ("개화기", "개화기")]
+
+
+def test_english_tags_do_not_change_ranking(client):
+    ko = call(client, vector_scorer(InMemoryAxisVectors(TAGGED_ROWS)), {"chip_axis": "era", "chip_tag": "개화기"}, lang="ko").json()
+    en = call(client, vector_scorer(InMemoryAxisVectors(TAGGED_ROWS)), {"chip_axis": "era", "chip_tag": "개화기"}, lang="en").json()
+    assert ranked(en) == ranked(ko)  # 영어 태그는 칩 이름만 바꾼다
 
 
 def test_without_ai_tags_filters_are_categories(client):

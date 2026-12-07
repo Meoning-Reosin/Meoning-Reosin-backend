@@ -25,7 +25,7 @@ from app.core.config import get_settings
 from app.core.db import get_engine
 from app.places.repository import Place, PlaceRepository, get_place_repository
 from app.recommendations import config
-from app.recommendations.axis_vectors import AxisVectors, PostgresAxisVectors
+from app.recommendations.axis_vectors import AxisVectors, ChipTag, PostgresAxisVectors
 
 logger = logging.getLogger(__name__)
 
@@ -45,8 +45,8 @@ class AxisScorer(Protocol):
         """0~1. 두 장소가 그 축으로 얼마나 이어지나."""
         ...
 
-    def chip_tags(self, place: Place) -> dict[str, list[str]] | None:
-        """이 장소의 AI 태그 {축: [태그, ...]}. 쓸 수 없으면(태그 없음, DB 없음) None → service가 카테고리 칩으로 대신."""
+    def chip_tags(self, place: Place) -> dict[str, list[ChipTag]] | None:
+        """이 장소의 AI 태그 {축: [ChipTag(ko, en), ...]}. 쓸 수 없으면(태그 없음, DB 없음) None → service가 카테고리 칩으로 대신."""
         ...
 
 
@@ -78,7 +78,7 @@ class CategoryAxisScorer:
             return 0.0
         return len(a & b) / len(a | b)
 
-    def chip_tags(self, place: Place) -> dict[str, list[str]] | None:
+    def chip_tags(self, place: Place) -> dict[str, list[ChipTag]] | None:
         return None  # AI 태그가 없다 → 카테고리 칩
 
 
@@ -151,13 +151,16 @@ class VectorAxisScorer:
         similarity = self._link_similarities(base, axis).get(other.id, 0.0)
         return min(1.0, max(0.0, similarity))  # 코사인 유사도는 -1~1. 응답은 0~1만 쓰므로 자른다
 
-    def chip_tags(self, place: Place) -> dict[str, list[str]] | None:
+    def chip_tags(self, place: Place) -> dict[str, list[ChipTag]] | None:
         try:
             tags = self.vectors.place_tags(place.id, self.model_version)
         except SQLAlchemyError as e:
             logger.warning("장소 태그 DB 조회 실패 → 카테고리 칩으로 대신: %s", type(e).__name__)
             return None
-        tags = {axis: [t.strip() for t in tags.get(axis, []) if t and t.strip()] for axis in AXES}
+        tags = {
+            axis: [ChipTag(t.ko.strip(), t.en.strip() or t.ko.strip()) for t in tags.get(axis, []) if t.ko and t.ko.strip()]
+            for axis in AXES
+        }
         tags = {axis: values for axis, values in tags.items() if values}
         return tags or None
 

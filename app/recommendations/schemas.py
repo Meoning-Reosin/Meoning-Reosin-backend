@@ -27,7 +27,7 @@ class Filter(BaseModel):
 
     axis: str  # era / building / religion / region (region은 누르면 가까운 순)
     tag: str | None  # 한국어 원본 태그 (AI 태그 칩). 지역 칩은 null
-    name: str  # 화면에 보일 글자. 지금은 한국어 태그 (영어 태그 tags_en은 준비 중)
+    name: str  # 화면에 보일 글자. 화면 언어의 태그 (영어 태그가 없으면 한국어 태그)
     category_id: int | None  # 지역 칩·카테고리 칩만 값 있음. 예전 category_id 쿼리 호환용
 
 
