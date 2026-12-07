@@ -32,6 +32,7 @@ from app.places.service import PlaceService
 from app.recommendations import config
 from app.recommendations import errors as _errors  # noqa: F401  오류 코드 등록
 from app.recommendations import schemas
+from app.recommendations.axis_vectors import ChipTag
 from app.recommendations.explainer import REGION, Chip, Explainer, make_chip
 from app.recommendations.scorer import AXES, AxisScorer
 
@@ -179,9 +180,10 @@ class RecommendationService:
                 for c in categories
             ]
         chips = [
-            schemas.Filter(axis=axis, tag=tag, name=tag, category_id=None)  # name: 영어 태그(tags_en)가 생기면 화면 언어로
+            # tag는 한국어 그대로(눌렀을 때 돌아오는 값), name만 화면 언어. 겹침 제거·개수 제한은 한국어 태그 기준이라 두 언어 칩이 같다
+            schemas.Filter(axis=axis, tag=t.ko, name=t.en if lang == "en" else t.ko, category_id=None)
             for axis in AXES
-            for tag in list(dict.fromkeys(tags.get(axis, [])))[: config.CHIP_TAGS_PER_AXIS]
+            for t in _unique_by_ko(tags.get(axis, []))[: config.CHIP_TAGS_PER_AXIS]
         ]
         return chips + region
 
@@ -275,6 +277,14 @@ class RecommendationService:
 _PLANNING_SOURCE = {"ko": "워크크 기획팀", "en": "Walk Creator Crew planning team"}
 _NEARBY_TOPIC = {"ko": "가까운 장소", "en": "Nearby place"}
 _RELATED_TOPIC = {"ko": "이어지는 이야기", "en": "Connected story"}  # RAG 설명인데 칩도, 같은 카테고리도 없을 때
+
+
+def _unique_by_ko(tags: list[ChipTag]) -> list[ChipTag]:
+    """같은 한국어 태그가 여러 번이면 처음 것만 (순서 유지)."""
+    seen: dict[str, ChipTag] = {}
+    for t in tags:
+        seen.setdefault(t.ko, t)
+    return list(seen.values())
 
 
 def _summary_line(matched: list[str], walk: int, lang: str) -> str:
